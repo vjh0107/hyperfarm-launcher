@@ -6,6 +6,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use regex_lite::Regex;
 use serde::{Serialize, Serializer};
 use sysinfo::System;
 
@@ -278,16 +279,19 @@ fn jvm_error_detail<'a>(comments: &[&'a str], error: &str) -> Option<&'a str> {
         .filter(|line| !line.is_empty() && !line.starts_with("Possible reasons:"))
 }
 
-// 문제 프레임이 네이티브 라이브러리이면 그것을 부른 Java 메서드가 원인을 가리킨다. 주소·바이트 수는 크래시마다 바뀌어 뺀다
-fn first_java_method(text: &str) -> Option<&str> {
-    text.lines()
+// 첫 Java 프레임의 메서드 이름만 싣는다. 람다·hidden class 이름에 붙은 주소는 크래시마다 바뀌어 뗀다
+fn first_java_method(text: &str) -> Option<String> {
+    let method = text
+        .lines()
         .skip_while(|line| !line.starts_with("Java frames:"))
         .skip(1)
         .take_while(|line| !line.trim().is_empty())
         .filter(|line| line.starts_with("J ") || line.starts_with("j "))
         .find_map(|line| line.split_whitespace().find(|word| word.contains('(')))
         .and_then(|word| word.split_once('('))
-        .map(|(method, _)| method)
+        .map(|(method, _)| method)?;
+    let hidden = Regex::new(r"/0x[0-9a-fA-F]+").expect("the hidden class pattern is valid");
+    Some(hidden.replace_all(method, "").into_owned())
 }
 
 // 같은 원인의 크래시를 한 묶음으로 센다. 주소·pid·메시지처럼 크래시마다 바뀌는 것은 넣지 않는다
@@ -720,6 +724,18 @@ siginfo: EXCEPTION_ACCESS_VIOLATION (0xc0000005), reading address 0x780a0803780a
         assert_eq!(
             summarize(ReportKind::Jvm, &interpreted)[2],
             "Java frame: net.minecraft.client.gui.font.FontManager.finalizeProviderLoading"
+        );
+    }
+
+    #[test]
+    fn drops_the_address_from_a_hidden_class_java_frame() {
+        let lambda = FREETYPE_REPORT.replace(
+            "J 18747 c2 com.mojang.blaze3d.font.TrueTypeGlyphProvider.getGlyph(I)Lcom/mojang/blaze3d/font/UnbakedGlyph;",
+            "J 18747 c2 net.minecraft.client.gui.font.FontManager$$Lambda/0x000001f2a3b6a01c.accept(Ljava/lang/Object;)V",
+        );
+        assert_eq!(
+            summarize(ReportKind::Jvm, &lambda)[2],
+            "Java frame: net.minecraft.client.gui.font.FontManager$$Lambda.accept"
         );
     }
 
