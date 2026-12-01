@@ -173,8 +173,11 @@ player chooses to send:
   launcher's settings; it takes effect the next time the game starts.
 - **HyperFarm's crash server**, named by `crashReportDsn` in the pack manifest, receives a summary when the game exits
   with an error: the exit code; the description, exception and first stack frame from the game's crash report, the
-  error and problematic frame from the JVM's fatal error log, or, when a mod stops the game during start-up, the first
-  and innermost error lines and the mod id from the game log, and that file's name; the operating system and its
+  error line, its detail line (the `Native memory allocation` line when memory ran out, the line after the error for
+  an internal error), the problematic frame and the method name of the first Java frame from the JVM's fatal error
+  log, or, when a mod stops the game during start-up, the first and innermost error lines, the mod id and up to 10
+  lines of the loader's error message from the game log, which carry the names and ids of the mods the message names
+  and the path of the mods folder with the home folder removed, and that file's name; the operating system and its
   version, the CPU architecture, the graphics card vendor (on Windows), the graphics backend in `options.txt`, the
   HyperFarm mod version and the launcher version. They are sent under a random id the launcher makes for that crash.
   It does not receive the player's name, UUID or Xbox user id, the computer's name, chat, environment variables, the

@@ -7,12 +7,17 @@ const THROWABLE_START: &str = "<log4j:Throwable><![CDATA[";
 const THROWABLE_END: &str = "]]></log4j:Throwable>";
 const EVENT_START: &str = "<log4j:Event ";
 const CAUSED_BY: &str = "Caused by: ";
+const STACK_FRAME: &str = "\tat ";
+// 요약 줄은 칸마다 잘라 Bugsink 의 event 한도 안에 둔다. 줄 수도 묶어 두지 않으면 모드 수만큼 늘어 그 한도를 넘는다
+const MESSAGE_LINES: usize = 10;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct LoaderError {
     first: String,
+    message: Vec<String>,
     innermost: Option<String>,
     mod_id: Option<String>,
+    mods: Vec<String>,
 }
 
 impl LoaderError {
@@ -25,7 +30,14 @@ impl LoaderError {
         }
         let body = &log[start + THROWABLE_START.len()..];
         let throwable = body.find(THROWABLE_END).map_or(body, |end| &body[..end]);
-        let first = throwable.lines().next()?.trim().to_string();
+        let mut lines = throwable.lines();
+        let first = lines.next()?.trim().to_string();
+        // loader 는 맞지 않는 모드를 FormattedException 메시지의 둘째 줄부터 스택 앞까지 적는다. 첫 줄만 보면 어느 모드인지 사라진다
+        let message: Vec<&str> = lines
+            .take_while(|line| !line.starts_with(STACK_FRAME) && !line.starts_with(CAUSED_BY))
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
         let innermost = throwable
             .lines()
             .rev()
@@ -34,6 +46,12 @@ impl LoaderError {
         let mod_id = culprit(innermost.as_deref().unwrap_or(&first), throwable);
         Some(Self {
             first,
+            mods: named_mods(&message),
+            message: message
+                .into_iter()
+                .take(MESSAGE_LINES)
+                .map(str::to_string)
+                .collect(),
             innermost,
             mod_id,
         })
@@ -41,6 +59,7 @@ impl LoaderError {
 
     pub(super) fn summary(&self) -> Vec<String> {
         std::iter::once(self.first.clone())
+            .chain(self.message.iter().cloned())
             .chain(self.innermost.clone())
             .chain(self.mod_id.as_ref().map(|id| format!("mod: {id}")))
             .collect()
@@ -51,8 +70,23 @@ impl LoaderError {
         let class = innermost.split(':').next().unwrap_or(innermost).trim();
         std::iter::once(class.to_string())
             .chain(self.mod_id.clone())
+            .chain(self.mods.iter().cloned())
             .collect()
     }
+}
+
+// 메시지는 플레이어의 언어로 나오지만 모드는 어느 언어에서나 'Sodium' (sodium) 처럼 이름 뒤 괄호에 id 를 단다.
+// 크래시마다 같은 모드를 같은 순서로 세도록 정렬한다
+fn named_mods(message: &[&str]) -> Vec<String> {
+    let named = Regex::new(r"' \(([a-z][a-z0-9_-]*)\)").expect("the mod pattern is valid");
+    let mut mods: Vec<String> = message
+        .iter()
+        .flat_map(|line| named.captures_iter(line))
+        .map(|captures| captures[1].to_string())
+        .collect();
+    mods.sort();
+    mods.dedup();
+    mods
 }
 
 // Mixin 은 실패한 mixin 의 모드를 from mod 로 적고, loader 는 그 mixin 이 걸린 entrypoint 의 모드를 provided by 로 적는다.

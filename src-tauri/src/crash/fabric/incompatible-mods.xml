@@ -1,0 +1,21 @@
+  <log4j:Event logger="FabricLoader/GameProvider" timestamp="1795228090101" level="INFO" thread="main">
+    <log4j:Message><![CDATA[Loading Minecraft 26.3 with Fabric Loader 0.20.1]]></log4j:Message>
+  </log4j:Event>
+  <log4j:Event logger="net.minecraft.client.gui.components.ChatComponent" timestamp="1795228090103" level="INFO" thread="Render thread">
+    <log4j:Message><![CDATA[[CHAT] <Steve_kr> my secret chat line]]></log4j:Message>
+  </log4j:Event>
+  <log4j:Event logger="FabricLoader" timestamp="1795228090412" level="ERROR" thread="main">
+    <log4j:Message><![CDATA[Incompatible mods found!]]></log4j:Message>
+    <log4j:Throwable><![CDATA[net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible with the game or each other!
+문제 해결을 위해 다음 방법을 시도해보세요:
+	 - 모드 'Sodium Extra' (sodium-extra)(0.6.0+mc1.21.4 버전)을 삭제하세요. 파일 위치: C:\Users\minsu\AppData\Roaming\HyperFarm\mods\sodium-extra-fabric-0.6.0+mc1.21.4.jar
+상세 정보:
+	 - 모드 'Sodium Extra' (sodium-extra)(0.6.0+mc1.21.4 버전)은 'Minecraft' (minecraft)(1.21.4 버전)이 필요하지만, 잘못된 버전(26.3)이 있습니다!
+	 - 모드 'Sodium Extra' (sodium-extra)(0.6.0+mc1.21.4 버전)은 모드 'Sodium' (sodium)(0.6.13 버전)이 필요하지만, 잘못된 버전(0.9.2+mc26.3)이 있습니다!
+	at net.fabricmc.loader.impl.FormattedException.ofLocalized(FormattedException.java:51)
+	at net.fabricmc.loader.impl.FabricLoaderImpl.load(FabricLoaderImpl.java:207)
+	at net.fabricmc.loader.impl.launch.knot.Knot.init(Knot.java:142)
+	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:66)
+	at net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23)
+]]></log4j:Throwable>
+  </log4j:Event>
