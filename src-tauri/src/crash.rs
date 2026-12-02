@@ -3,8 +3,10 @@ mod fabric;
 mod reporting;
 mod support;
 
+use std::borrow::Cow;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::time::SystemTime;
 
 use regex_lite::Regex;
@@ -37,6 +39,9 @@ const NON_DAEMON_THREADS: &str = "Non-daemon threads: ";
 const THREADS_LIMIT: usize = reporting::FIELD_LIMIT / 2;
 // 게임 로그는 몇 시간을 돌면 수십 MB 가 된다. 찾는 오류는 프로세스가 끝나기 직전에 쓴 것이라 끝만 읽는다
 const GAME_LOG_TAIL: u64 = 1024 * 1024;
+
+static HIDDEN_CLASS_ADDRESS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"/0x[0-9a-fA-F]+").expect("the hidden class pattern is valid"));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ReportKind {
@@ -278,7 +283,7 @@ struct DumpedThread<'a> {
     name: &'a str,
     daemon: bool,
     state: &'a str,
-    top_frame: Option<&'a str>,
+    top_frame: Option<String>,
 }
 
 // 종료 watchdog 은 JVM 이 내려가지 않아 쓴 보고서다. JVM 을 붙잡는 것은 daemon 이 아닌 살아 있는 스레드이고, main 이 끝나면
@@ -291,7 +296,7 @@ fn non_daemon_threads(text: &str) -> Option<String> {
     let holding: Vec<String> = threads
         .iter()
         .filter(|thread| !thread.daemon && thread.name != DESTROY_JAVA_VM)
-        .map(|thread| match thread.top_frame {
+        .map(|thread| match &thread.top_frame {
             Some(frame) => format!("\"{}\" {} at {frame}", thread.name, thread.state),
             None => format!("\"{}\" {}", thread.name, thread.state),
         })
@@ -348,10 +353,18 @@ fn dumped_threads(text: &str) -> Vec<DumpedThread<'_>> {
     threads
 }
 
-// 프레임 앞의 loader·module 이름은 java.base@25.0.5.1/ 처럼 판을 달고 와서, scrub 이 그 판을 IP 로 읽어 <ip> 로 바꾼다
-fn without_loader(frame: &str) -> &str {
-    let method = frame.find('(').map_or(frame, |end| &frame[..end]);
-    method.rfind('/').map_or(frame, |slash| &frame[slash + 1..])
+// 프레임 앞의 loader·module 이름은 java.base@25.0.5.1/ 처럼 판을 달고 와서, scrub 이 그 판을 IP 로 읽어 <ip> 로 바꾼다.
+// hidden class 이름의 /0x... 를 먼저 떼야 마지막 / 가 loader 경계다
+fn without_loader(frame: &str) -> String {
+    let frame = without_hidden_address(frame);
+    let method = frame.find('(').map_or(&*frame, |end| &frame[..end]);
+    let start = method.rfind('/').map_or(0, |slash| slash + 1);
+    frame[start..].to_string()
+}
+
+// 람다·hidden class 이름에 붙은 주소는 크래시마다 바뀐다
+fn without_hidden_address(text: &str) -> Cow<'_, str> {
+    HIDDEN_CLASS_ADDRESS.replace_all(text, "")
 }
 
 fn jvm_summary(text: &str) -> Vec<String> {
@@ -422,7 +435,7 @@ fn jvm_error_detail<'a>(comments: &[&'a str], error: &str) -> Option<&'a str> {
         .filter(|line| !line.is_empty() && !line.starts_with("Possible reasons:"))
 }
 
-// 첫 Java 프레임의 메서드 이름만 싣는다. 람다·hidden class 이름에 붙은 주소는 크래시마다 바뀌어 뗀다
+// 첫 Java 프레임의 메서드 이름만 싣는다
 fn first_java_method(text: &str) -> Option<String> {
     let method = text
         .lines()
@@ -433,8 +446,7 @@ fn first_java_method(text: &str) -> Option<String> {
         .find_map(|line| line.split_whitespace().find(|word| word.contains('(')))
         .and_then(|word| word.split_once('('))
         .map(|(method, _)| method)?;
-    let hidden = Regex::new(r"/0x[0-9a-fA-F]+").expect("the hidden class pattern is valid");
-    Some(hidden.replace_all(method, "").into_owned())
+    Some(without_hidden_address(method).into_owned())
 }
 
 // 같은 원인의 크래시를 한 묶음으로 센다. 주소·pid·메시지처럼 크래시마다 바뀌는 것은 넣지 않는다
@@ -939,6 +951,13 @@ Details:
 \tat platform/dev.onvoid.webrtc.PeerConnectionFactory.dispose(Native Method)
 \tat knot//kr.hyperf.mod.voice.VoiceClient.close(VoiceClient.java:91)
 
+\"Resource reload\" prio=5 Id=93 RUNNABLE
+\tat app//net.minecraft.Foo$$Lambda/0x000001f2a3b4c5d8.run(Unknown Source)
+\tat java.base@25.0.5.1/java.lang.Thread.run(Thread.java:1474)
+
+\"Invoker\" prio=5 Id=94 RUNNABLE
+\tat java.base@25.0.5.1/java.lang.invoke.LambdaForm$MH/0x0000000021c5a400.invoke(LambdaForm$MH)
+
 \"IO-Worker-3\" daemon prio=5 Id=57 WAITING on java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionObject@5e1d2b
 \tat java.base@25.0.5.1/jdk.internal.misc.Unsafe.park(Native Method)
 \t-  waiting on java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionObject@5e1d2b
@@ -970,7 +989,7 @@ Details:
             [
                 "Description: Client shutdown from post-main",
                 "java.lang.Error: Watchdog",
-                "Non-daemon threads: \"Voice connection\" RUNNABLE at dev.onvoid.webrtc.PeerConnectionFactory.dispose(Native Method); \"pool-4-thread-1\" TIMED_WAITING at jdk.internal.misc.Unsafe.park(Native Method)",
+                "Non-daemon threads: \"Voice connection\" RUNNABLE at dev.onvoid.webrtc.PeerConnectionFactory.dispose(Native Method); \"Resource reload\" RUNNABLE at net.minecraft.Foo$$Lambda.run(Unknown Source); \"Invoker\" RUNNABLE at java.lang.invoke.LambdaForm$MH.invoke(LambdaForm$MH); \"pool-4-thread-1\" TIMED_WAITING at jdk.internal.misc.Unsafe.park(Native Method)",
             ]
         );
         assert_eq!(
@@ -986,6 +1005,11 @@ Details:
                 "\"Voice connection\" prio",
                 "\"Voice connection\" daemon prio",
             )
+            .replace(
+                "\"Resource reload\" prio",
+                "\"Resource reload\" daemon prio",
+            )
+            .replace("\"Invoker\" prio", "\"Invoker\" daemon prio")
             .replace(
                 "\"pool-4-thread-1\" prio",
                 "\"pool-4-thread-1\" daemon prio",
