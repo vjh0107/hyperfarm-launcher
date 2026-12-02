@@ -528,9 +528,11 @@ impl LaunchFlow {
             options::prefers_vulkan(display_adapters.as_deref()),
         )
         .await;
+        let memory_megabytes = self.settings.load().memory_megabytes;
         self.crash_reports.launching(LaunchContext {
             dsn: crash_report_dsn,
             display_adapters,
+            heap_megabytes: memory_megabytes,
             hyperfarm_mod,
             options: layout.options(),
             player: vec![
@@ -538,6 +540,7 @@ impl LaunchFlow {
                 session.player_id.clone(),
                 session.xuid.clone(),
             ],
+            total_memory_bytes: self.total_memory_bytes,
         });
 
         *self.launched.lock().unwrap() = Some(Launched {
@@ -549,7 +552,7 @@ impl LaunchFlow {
             server: installation.server.clone(),
         });
         let options = LaunchOptions {
-            memory_megabytes: self.settings.load().memory_megabytes,
+            memory_megabytes,
             client_id: CLIENT_ID,
             launcher_version: env!("CARGO_PKG_VERSION"),
         };
