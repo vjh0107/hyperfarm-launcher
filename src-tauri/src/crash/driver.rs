@@ -7,11 +7,11 @@ const INTEL_PAGE: &str = "https://www.intel.co.kr/content/www/kr/ko/support/dete
 const NVIDIA_PAGE: &str = "https://www.nvidia.com/ko-kr/drivers/";
 const AMD_PAGE: &str = "https://www.amd.com/ko/support/download/drivers.html";
 
-// OpenGL·Vulkan ICD 와 셰이더 컴파일러만 고른다. 오버레이나 화면 캡처처럼 제조사가 같아도 드라이버를 바꿔서는 낫지 않는 DLL 은 뺀다.
-// macOS 의 GL 드라이버는 OS 업데이트로만 바뀌고 이름도 .dll 이 아니라 여기 걸리지 않는다
+// ICD 와 셰이더 컴파일러만 고른다. 오버레이·화면 캡처 DLL 과, 드라이버가 아니라 백엔드를 Vulkan 으로 바꿔야 낫는 AMD OpenGL
+// 드라이버(atio6axx·atioglxx)는 뺀다. macOS 의 GL 드라이버는 OS 업데이트로만 바뀌고 이름도 .dll 이 아니라 여기 걸리지 않는다
 const INTEL_MODULES: &str = r"^(ig[a-z0-9]*icd|igvk|igc)(32|64)\.dll$";
 const NVIDIA_MODULES: &str = r"^(nvoglv|nvgpucomp)(32|64)\.dll$";
-const AMD_MODULES: &str = r"^(atio6axx|atioglxx|amd(vlk|xc)(32|64))\.dll$";
+const AMD_MODULES: &str = r"^amd(vlk|xc)(32|64)\.dll$";
 
 const WALKTHROUGH: &str = "A detailed walkthrough";
 const CAUSED_BY: &str = "Caused by: ";

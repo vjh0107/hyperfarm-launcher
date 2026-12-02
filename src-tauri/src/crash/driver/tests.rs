@@ -24,7 +24,6 @@ fn names_the_vendor_of_the_graphics_driver_a_jvm_crashed_in() {
         ("C  [nvoglv64.dll+0xb9f284]", GpuDriver::Nvidia),
         ("C  [nvgpucomp64.dll+0x1c2d3e]", GpuDriver::Nvidia),
         ("C  [amdvlk64.dll+0x3e4f50]", GpuDriver::Amd),
-        ("C  [atio6axx.dll+0x1512fe5]", GpuDriver::Amd),
     ] {
         assert_eq!(
             GpuDriver::find(ReportKind::Jvm, &fatal_error(frame), true),
@@ -35,11 +34,12 @@ fn names_the_vendor_of_the_graphics_driver_a_jvm_crashed_in() {
 }
 
 #[test]
-fn leaves_out_crashes_outside_a_windows_graphics_driver() {
+fn leaves_out_crashes_a_driver_update_does_not_fix() {
     for frame in [
         "C  [freetype.dll+0x1dd4]",
         "V  [jvm.dll+0x2b1c3d]",
         "C  [nvspcap64.dll+0x2a1b]",
+        "C  [atio6axx.dll+0x1512fe5]",
         "C  [igxelpicd64.dll.bak+0x1b6d01]",
         "C  [AppleIntelKBLGraphicsGLDriver+0x1c6c5]",
         "C  [GLEngine+0x1a2b3]",
