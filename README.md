@@ -172,14 +172,17 @@ player chooses to send:
   profile. Nothing is sent when Discord is not running. Players turn this off with the 디스코드 활동 표시 switch in the
   launcher's settings; it takes effect the next time the game starts.
 - **HyperFarm's crash server**, named by `crashReportDsn` in the pack manifest, receives a summary when the game exits
-  with an error: the exit code; the description, exception and first stack frame from the game's crash report, the
-  error line, its detail line (the `Native memory allocation` line when memory ran out, the line after the error for
-  an internal error), the problematic frame and the method name of the first Java frame from the JVM's fatal error
-  log, or, when a mod stops the game during start-up, the first and innermost error lines, the mod id and up to 10
-  lines of the loader's error message from the game log, which carry the names and ids of the mods the message names
-  and the path of the mods folder with the home folder removed, and that file's name; the operating system and its
-  version, the CPU architecture, the graphics card vendor (on Windows), the graphics backend in `options.txt`, the
-  HyperFarm mod version and the launcher version. They are sent under a random id the launcher makes for that crash.
+  with an error: the exit code; the description, exception and first stack frame from the game's crash report, and
+  when the game did not finish shutting down, the name, state and top stack frame of each thread that kept it running;
+  the error line, its detail line (the `Native memory allocation` line when memory ran out, the line after the error
+  for an internal error), the problematic frame and the method name of the first Java frame from the JVM's fatal error
+  log, and when memory ran out, its lines on the computer's memory, page file and the game's own memory use; or, when a
+  mod stops the game during start-up, the first and innermost error lines, the mod id and up to 10 lines of the
+  loader's error message from the game log, which carry the names and ids of the mods the message names and the path of
+  the mods folder with the home folder removed, and that file's name; the operating system and its version, the CPU
+  architecture, the computer's total memory, the memory the game was allowed to use, the graphics card vendor (on
+  Windows), the graphics backend in `options.txt`, the HyperFarm mod version and the launcher version. They are sent
+  under a random id the launcher makes for that crash.
   It does not receive the player's name, UUID or Xbox user id, the computer's name, chat, environment variables, the
   game's launch command or the rest of the report or log, and home folders, UUIDs and IP addresses found in the sent
   lines are removed first. Like any web server, it sees the connection the summary arrives over. Players turn this off

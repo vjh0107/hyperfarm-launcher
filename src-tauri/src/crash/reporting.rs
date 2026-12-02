@@ -16,17 +16,20 @@ const RELEASE: &str = concat!("hyperfarm-launcher@", env!("CARGO_PKG_VERSION"));
 const CLIENT: &str = concat!("hyperfarm-launcher/", env!("CARGO_PKG_VERSION"));
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 // Bugsink 의 MAX_EVENT_SIZE(256KiB)를 넘긴 event 는 통째로 버려진다. 요약 줄 몇 개라 칸마다 자르는 것으로 늘 그 안에 든다
-const FIELD_LIMIT: usize = 8 * 1024;
+pub(super) const FIELD_LIMIT: usize = 8 * 1024;
 const TAG_LIMIT: usize = 200;
+const GIBIBYTE: u64 = 1024 * 1024 * 1024;
 
 // 보내는 것은 게임을 켠 그 실행의 것이라, 크래시를 판정할 때가 아니라 켜기 직전에 잡아 둔다
 #[derive(Clone, Debug, Default)]
 pub struct LaunchContext {
     pub dsn: Option<String>,
     pub display_adapters: Option<String>,
+    pub heap_megabytes: u32,
     pub hyperfarm_mod: Option<String>,
     pub options: PathBuf,
     pub player: Vec<String>,
+    pub total_memory_bytes: u64,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -216,6 +219,13 @@ fn event(crash: &Crash, context: &LaunchContext, machine: &Machine, now: SystemT
     );
     tag("graphics_backend", machine.graphics_backend.clone());
     tag("mod", context.hyperfarm_mod.clone());
+    tag(
+        "ram_gb",
+        Some((context.total_memory_bytes + GIBIBYTE / 2) / GIBIBYTE)
+            .filter(|gibibytes| *gibibytes > 0)
+            .map(|gibibytes| gibibytes.to_string()),
+    );
+    tag("heap_mb", Some(context.heap_megabytes.to_string()));
     tag("exit_code", Some(exit_code.clone()));
     tag("report", Some(report_kind.into()));
 

@@ -23,6 +23,18 @@ const INTERNAL_ERROR: &str = "Internal Error";
 const OUT_OF_MEMORY: &str = "Out of Memory Error";
 const NO_MEMORY: &str =
     "There is insufficient memory for the Java Runtime Environment to continue.";
+// Windows 는 물리 메모리 줄 뒤에 페이지 파일과 이 프로세스의 사용량을 잇고, macOS·Linux 는 물리·swap 을 Memory 한 줄에 적는다
+const WINDOWS_MEMORY: [&str; 3] = [
+    "TotalPageFile size ",
+    "current process WorkingSet ",
+    "current process commit charge ",
+];
+const SHUTDOWN_WATCHDOG: &str = "Client shutdown from";
+const THREAD_DUMP: &str = "-- Thread Dump --";
+const DESTROY_JAVA_VM: &str = "DestroyJavaVM";
+const NON_DAEMON_THREADS: &str = "Non-daemon threads: ";
+// event 가 요약 줄을 FIELD_LIMIT 에서 자른다. 끝에 붙는 남은 스레드 수와 scrub 이 이름을 <player> 로 늘리는 몫이 들어갈 자리를 남긴다
+const THREADS_LIMIT: usize = reporting::FIELD_LIMIT / 2;
 // 게임 로그는 몇 시간을 돌면 수십 MB 가 된다. 찾는 오류는 프로세스가 끝나기 직전에 쓴 것이라 끝만 읽는다
 const GAME_LOG_TAIL: u64 = 1024 * 1024;
 
@@ -250,10 +262,96 @@ fn minecraft_summary(text: &str) -> Vec<String> {
         return Vec::new();
     };
     let exception = lines.find(|line| !line.is_empty());
+    let threads = description
+        .strip_prefix("Description: ")
+        .is_some_and(|description| description.starts_with(SHUTDOWN_WATCHDOG))
+        .then(|| non_daemon_threads(text))
+        .flatten();
     std::iter::once(description)
         .chain(exception)
         .map(str::to_string)
+        .chain(threads)
         .collect()
+}
+
+struct DumpedThread<'a> {
+    name: &'a str,
+    daemon: bool,
+    state: &'a str,
+    top_frame: Option<&'a str>,
+}
+
+// 종료 watchdog 은 JVM 이 내려가지 않아 쓴 보고서다. JVM 을 붙잡는 것은 daemon 이 아닌 살아 있는 스레드이고, main 이 끝나면
+// 생기는 DestroyJavaVM 은 그것들을 기다리는 쪽이라 뺀다
+fn non_daemon_threads(text: &str) -> Option<String> {
+    let threads = dumped_threads(text);
+    if threads.is_empty() {
+        return None;
+    }
+    let holding: Vec<String> = threads
+        .iter()
+        .filter(|thread| !thread.daemon && thread.name != DESTROY_JAVA_VM)
+        .map(|thread| match thread.top_frame {
+            Some(frame) => format!("\"{}\" {} at {frame}", thread.name, thread.state),
+            None => format!("\"{}\" {}", thread.name, thread.state),
+        })
+        .collect();
+    if holding.is_empty() {
+        return Some(format!("{NON_DAEMON_THREADS}none"));
+    }
+    let mut line = NON_DAEMON_THREADS.to_string();
+    let mut shown = 0;
+    for thread in &holding {
+        let separator = if shown == 0 { "" } else { "; " };
+        if line.len() + separator.len() + thread.len() > THREADS_LIMIT {
+            break;
+        }
+        line.push_str(separator);
+        line.push_str(thread);
+        shown += 1;
+    }
+    if shown < holding.len() {
+        line.push_str(&format!(" (+{} more)", holding.len() - shown));
+    }
+    Some(line)
+}
+
+// 26.3 의 ServerWatchdog 은 ThreadInfo.toString() 을 이어 붙인다. 첫 스레드만 Threads: 뒤에서 시작하고, 프레임은 머리줄 바로 아래다
+fn dumped_threads(text: &str) -> Vec<DumpedThread<'_>> {
+    let header = Regex::new(r#"^(?:Threads: )?"(.*)"( daemon)? prio=\d+ Id=\d+ ([A-Z_]+)"#)
+        .expect("the thread header pattern is valid");
+    let mut lines = text
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| *line != THREAD_DUMP)
+        .skip(1)
+        .take_while(|line| !(line.starts_with("-- ") && line.ends_with(" --")))
+        .peekable();
+    let mut threads = Vec::new();
+    while let Some(line) = lines.next() {
+        let Some(captures) = header.captures(line) else {
+            continue;
+        };
+        let (Some(name), Some(state)) = (captures.get(1), captures.get(3)) else {
+            continue;
+        };
+        threads.push(DumpedThread {
+            name: name.as_str(),
+            daemon: captures.get(2).is_some(),
+            state: state.as_str(),
+            top_frame: lines
+                .peek()
+                .and_then(|next| next.strip_prefix("at "))
+                .map(without_loader),
+        });
+    }
+    threads
+}
+
+// 프레임 앞의 loader·module 이름은 java.base@25.0.5.1/ 처럼 판을 달고 와서, scrub 이 그 판을 IP 로 읽어 <ip> 로 바꾼다
+fn without_loader(frame: &str) -> &str {
+    let method = frame.find('(').map_or(frame, |end| &frame[..end]);
+    method.rfind('/').map_or(frame, |slash| &frame[slash + 1..])
 }
 
 fn jvm_summary(text: &str) -> Vec<String> {
@@ -265,6 +363,10 @@ fn jvm_summary(text: &str) -> Vec<String> {
             || line.starts_with(OUT_OF_MEMORY)
     });
     let detail = error.and_then(|error| jvm_error_detail(&comments, error));
+    let memory = error
+        .filter(|error| error.starts_with(OUT_OF_MEMORY))
+        .map(|_| system_memory(text))
+        .unwrap_or_default();
     let frame = comments
         .iter()
         .position(|line| *line == "Problematic frame:")
@@ -277,6 +379,22 @@ fn jvm_summary(text: &str) -> Vec<String> {
         .chain(frame)
         .map(str::to_string)
         .chain(first_java_method(text).map(|method| format!("Java frame: {method}")))
+        .chain(memory.into_iter().map(str::to_string))
+        .collect()
+}
+
+fn system_memory(text: &str) -> Vec<&str> {
+    let mut lines = text
+        .lines()
+        .map(str::trim_end)
+        .skip_while(|line| !(line.starts_with("Memory: ") && line.contains(" page, ")));
+    let Some(memory) = lines.next() else {
+        return Vec::new();
+    };
+    std::iter::once(memory)
+        .chain(
+            lines.take_while(|line| WINDOWS_MEMORY.iter().any(|prefix| line.starts_with(prefix))),
+        )
         .collect()
 }
 
@@ -645,6 +763,25 @@ mod tests {
 #
 
 ---------------  S U M M A R Y ------------
+
+Command Line: -Xms2048M -Xmx4096M -XX:+UseZGC net.fabricmc.loader.impl.launch.knot.KnotClient
+
+---------------  S Y S T E M  ---------------
+
+OS:
+ Windows 11 , 64 bit Build 26100 (10.0.26100.7171)
+OS uptime: 0 days 3:12 hours
+
+CPU: total 12 (initial active 12) (6 cores per cpu, 2 threads per core) family 25 model 33 stepping 0
+Processor Information for the first 12 processors :
+  Max Mhz: 3701, Current Mhz: 3701, Mhz Limit: 3701
+
+Memory: 4k page, system-wide physical 8072M (412M free)
+TotalPageFile size 12000M (AvailPageFile size 50M)
+current process WorkingSet (physical memory assigned to process): 3120M, peak: 3300M
+current process commit charge (\"private bytes\"): 5400M, peak: 5600M
+
+vm_info: OpenJDK 64-Bit Server VM (25.0.5.1+2-LTS) for windows-amd64 JRE (25.0.5.1+2-LTS)
 ";
 
     const INTERNAL_ERROR_REPORT: &str = "#
@@ -657,6 +794,11 @@ mod tests {
 # Java VM: OpenJDK 64-Bit Server VM Microsoft-16059589 (25.0.5.1+2-LTS, mixed mode, tiered, compact obj headers, z gc, windows-amd64)
 # No core dump will be written. Minidumps are not enabled by default on client versions of Windows
 #
+
+---------------  S Y S T E M  ---------------
+
+Memory: 4k page, system-wide physical 32684M (18021M free)
+TotalPageFile size 37548M (AvailPageFile size 20112M)
 ";
 
     const FREETYPE_REPORT: &str = "#
@@ -690,7 +832,19 @@ siginfo: EXCEPTION_ACCESS_VIOLATION (0xc0000005), reading address 0x780a0803780a
             [
                 "Out of Memory Error (os_windows.cpp:3551), pid=18244, tid=9876",
                 "Native memory allocation (mmap) failed to map 268435456 bytes. Error detail: G1 virtual space",
+                "Memory: 4k page, system-wide physical 8072M (412M free)",
+                "TotalPageFile size 12000M (AvailPageFile size 50M)",
+                "current process WorkingSet (physical memory assigned to process): 3120M, peak: 3300M",
+                "current process commit charge (\"private bytes\"): 5400M, peak: 5600M",
             ]
+        );
+        let linux = OUT_OF_MEMORY_REPORT.replace(
+            "Memory: 4k page, system-wide physical 8072M (412M free)\nTotalPageFile size 12000M (AvailPageFile size 50M)\ncurrent process WorkingSet (physical memory assigned to process): 3120M, peak: 3300M\ncurrent process commit charge (\"private bytes\"): 5400M, peak: 5600M\n",
+            "Memory: 4k page, physical 16336232k(1234k free), swap 2097148k(0k free)\nPage Sizes: 4k\n",
+        );
+        assert_eq!(
+            summarize(ReportKind::Jvm, &linux)[2..],
+            ["Memory: 4k page, physical 16336232k(1234k free), swap 2097148k(0k free)"]
         );
         assert_eq!(
             fingerprint(ReportKind::Jvm, OUT_OF_MEMORY_REPORT).unwrap(),
@@ -753,6 +907,115 @@ siginfo: EXCEPTION_ACCESS_VIOLATION (0xc0000005), reading address 0x780a0803780a
             summarize(ReportKind::Jvm, &bare),
             ["Internal Error (codeCache.cpp:651), pid=18244, tid=9876"]
         );
+    }
+
+    const WATCHDOG_REPORT: &str = "---- Minecraft Crash Report ----
+// Who set us up the TNT?
+
+Time: 2026-12-01 23:41:07
+Description: Client shutdown from post-main
+
+java.lang.Error: Watchdog
+\tat java.base@25.0.5.1/java.lang.Object.wait0(Native Method)
+\tat knot//net.minecraft.client.main.Main.main(Main.java:261)
+
+A detailed walkthrough of the error, its code path and all known details is as follows:
+---------------------------------------------------------------------------------------
+
+-- Head --
+Thread: Client shutdown watchdog
+Stacktrace:
+\tat java.base@25.0.5.1/java.lang.Object.wait0(Native Method)
+
+-- Thread Dump --
+Details:
+\tThreads: \"Reference Handler\" daemon prio=10 Id=9 RUNNABLE
+\tat java.base@25.0.5.1/java.lang.ref.Reference.waitForReferencePendingList(Native Method)
+\tat java.base@25.0.5.1/java.lang.ref.Reference.processPendingReferences(Reference.java:246)
+
+\"DestroyJavaVM\" prio=5 Id=41 RUNNABLE
+
+\"Voice connection\" prio=5 Id=88 RUNNABLE (in native)
+\tat platform/dev.onvoid.webrtc.PeerConnectionFactory.dispose(Native Method)
+\tat knot//kr.hyperf.mod.voice.VoiceClient.close(VoiceClient.java:91)
+
+\"IO-Worker-3\" daemon prio=5 Id=57 WAITING on java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionObject@5e1d2b
+\tat java.base@25.0.5.1/jdk.internal.misc.Unsafe.park(Native Method)
+\t-  waiting on java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionObject@5e1d2b
+\tat java.base@25.0.5.1/java.util.concurrent.locks.LockSupport.park(LockSupport.java:371)
+
+\"pool-4-thread-1\" prio=5 Id=102 TIMED_WAITING on java.util.concurrent.SynchronousQueue$Transferer@1a2b3c owned by \"Render thread\" Id=1
+\tat java.base@25.0.5.1/jdk.internal.misc.Unsafe.park(Native Method)
+\t...
+
+\tNumber of locked synchronizers = 1
+\t- java.util.concurrent.locks.ReentrantLock$NonfairSync@7f8e9d
+
+\"Client shutdown watchdog\" daemon prio=5 Id=150 RUNNABLE
+\tat java.management@25.0.5.1/sun.management.ThreadImpl.dumpThreads0(Native Method)
+
+
+Stacktrace:
+\tat knot//net.minecraft.server.dedicated.ServerWatchdog.createWatchdogCrashReport(ServerWatchdog.java:52)
+
+-- System Details --
+Details:
+\tMinecraft Version: 26.3
+";
+
+    #[test]
+    fn names_the_non_daemon_threads_that_kept_the_game_from_shutting_down() {
+        assert_eq!(
+            summarize(ReportKind::Minecraft, WATCHDOG_REPORT),
+            [
+                "Description: Client shutdown from post-main",
+                "java.lang.Error: Watchdog",
+                "Non-daemon threads: \"Voice connection\" RUNNABLE at dev.onvoid.webrtc.PeerConnectionFactory.dispose(Native Method); \"pool-4-thread-1\" TIMED_WAITING at jdk.internal.misc.Unsafe.park(Native Method)",
+            ]
+        );
+        assert_eq!(
+            fingerprint(ReportKind::Minecraft, WATCHDOG_REPORT).unwrap(),
+            [
+                "java.lang.Error",
+                "java.base@25.0.5.1/java.lang.Object.wait0(Native Method)"
+            ]
+        );
+
+        let only_daemons = WATCHDOG_REPORT
+            .replace(
+                "\"Voice connection\" prio",
+                "\"Voice connection\" daemon prio",
+            )
+            .replace(
+                "\"pool-4-thread-1\" prio",
+                "\"pool-4-thread-1\" daemon prio",
+            );
+        assert_eq!(
+            summarize(ReportKind::Minecraft, &only_daemons)[2],
+            "Non-daemon threads: none"
+        );
+
+        let server = WATCHDOG_REPORT.replace(
+            "Description: Client shutdown from post-main",
+            "Description: Watching Server",
+        );
+        assert_eq!(summarize(ReportKind::Minecraft, &server).len(), 2);
+    }
+
+    #[test]
+    fn counts_the_non_daemon_threads_it_had_no_room_to_name() {
+        let threads: String = (0..200)
+            .map(|id| format!("\"Worker-{id}\" prio=5 Id={id} WAITING\n\tat java.base@25.0.5.1/jdk.internal.misc.Unsafe.park(Native Method)\n\n"))
+            .collect();
+        let report = format!(
+            "Description: Client shutdown from post-main\n\njava.lang.Error: Watchdog\n\n-- Thread Dump --\nDetails:\n\tThreads: {threads}\n-- System Details --\n"
+        );
+        let line = summarize(ReportKind::Minecraft, &report).remove(2);
+        assert!(line.len() < reporting::FIELD_LIMIT, "{}", line.len());
+        let (named, more) = line.rsplit_once(" (+").unwrap();
+        let more: usize = more.strip_suffix(" more)").unwrap().parse().unwrap();
+        assert_eq!(named.matches("\"Worker-").count() + more, 200, "{line}");
+        assert!(named.ends_with("Unsafe.park(Native Method)"), "{line}");
     }
 
     #[test]

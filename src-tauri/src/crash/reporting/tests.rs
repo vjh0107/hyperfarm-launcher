@@ -61,9 +61,11 @@ fn context(options: PathBuf, dsn: Option<String>) -> LaunchContext {
     LaunchContext {
         dsn,
         display_adapters: Some("Advanced Micro Devices, Inc.\r\nIntel Corporation".into()),
+        heap_megabytes: 4096,
         hyperfarm_mod: Some("0.1.10".into()),
         options,
         player: vec![NAME.into(), PLAYER_ID.into(), XUID.into()],
+        total_memory_bytes: 16_947_000_000,
     }
 }
 
@@ -273,6 +275,8 @@ async fn posts_one_envelope_whose_event_carries_the_crash_id_and_its_tags() {
     );
     assert_eq!(event["tags"]["graphics_backend"], "opengl");
     assert_eq!(event["tags"]["mod"], "0.1.10");
+    assert_eq!(event["tags"]["ram_gb"], "16");
+    assert_eq!(event["tags"]["heap_mb"], "4096");
     assert_eq!(event["tags"]["report"], "hs_err");
     assert_eq!(
         event["tags"]["exit_code"],
