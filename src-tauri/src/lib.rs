@@ -8,6 +8,7 @@ mod http;
 mod install;
 mod launch;
 mod presence;
+mod server_address;
 mod settings;
 mod ticket;
 

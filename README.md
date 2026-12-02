@@ -164,6 +164,9 @@ player chooses to send:
   launcher and Minecraft versions, the operating system, the exit code, the crash report's file name and summary lines
   with home folders removed, and the note the player typed. It becomes a support ticket that HyperFarm staff answer.
   The Minecraft session is sent only to Mojang.
+- **Cloudflare's DNS service** (`cloudflare-dns.com`) is asked for the HyperFarm server's SRV record each time the game
+  starts, so that the game connects to the right address even when the home router cannot answer that lookup. The
+  question carries only the server's name.
 - **Mojang, Fabric, Modrinth and pack.hyperf.kr** serve the game, mod and update files. The launcher downloads them
   without sending account data.
 - **Discord**, if it is running on the player's computer, is told over its local connection that the player is playing,

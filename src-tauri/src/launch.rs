@@ -39,6 +39,7 @@ pub struct GameProcess {
 }
 
 pub struct LaunchOptions<'a> {
+    pub server: &'a str,
     pub memory_megabytes: u32,
     pub client_id: &'a str,
     pub launcher_version: &'a str,
@@ -76,7 +77,7 @@ pub fn command(
         ("classpath", classpath),
         ("launcher_name", "hyperfarm-launcher".into()),
         ("launcher_version", options.launcher_version.into()),
-        ("quickPlayMultiplayer", installation.server.clone()),
+        ("quickPlayMultiplayer", options.server.into()),
     ]);
     let features: HashSet<&str> = FEATURES.into_iter().collect();
     let substitute = |arguments| {
@@ -256,6 +257,7 @@ mod tests {
 
     fn options() -> LaunchOptions<'static> {
         LaunchOptions {
+            server: "hyperf.kr",
             memory_megabytes: 4096,
             client_id: "client",
             launcher_version: "test",

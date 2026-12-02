@@ -25,6 +25,7 @@ use crate::install::{
 };
 use crate::launch::{self, GameProcess, LaunchOptions};
 use crate::presence;
+use crate::server_address;
 use crate::settings::{CLIENT_ID, LauncherConfig, LauncherSettings, SettingsStore};
 use crate::ticket::{self, LaunchTicket};
 
@@ -551,7 +552,14 @@ impl LaunchFlow {
         (self.emit)(LaunchEvent::Launching {
             server: installation.server.clone(),
         });
+        let server = server_address::resolve(
+            &self.http,
+            server_address::CLOUDFLARE_DNS,
+            &installation.server,
+        )
+        .await;
         let options = LaunchOptions {
+            server: &server,
             memory_megabytes,
             client_id: CLIENT_ID,
             launcher_version: env!("CARGO_PKG_VERSION"),

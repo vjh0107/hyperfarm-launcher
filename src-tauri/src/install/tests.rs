@@ -260,11 +260,10 @@ async fn installs_and_opens_the_game_window() {
         .unwrap();
     let platform = Platform::current();
     let layout = GameLayout::new(home);
-    let mut installation = GameInstaller::new(http, layout.clone(), platform.clone())
+    let installation = GameInstaller::new(http, layout.clone(), platform.clone())
         .install(&pack, &Silent)
         .await
         .unwrap();
-    installation.server = "127.0.0.1:1".into();
     let session = MinecraftSession {
         access_token: "offline".into(),
         player_id: uuid_like(),
@@ -272,6 +271,7 @@ async fn installs_and_opens_the_game_window() {
         xuid: "0".into(),
     };
     let options = LaunchOptions {
+        server: "127.0.0.1:1",
         memory_megabytes: 2048,
         client_id: "test",
         launcher_version: "test",
