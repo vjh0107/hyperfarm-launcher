@@ -1,3 +1,4 @@
+mod driver;
 mod fabric;
 mod reporting;
 mod support;
@@ -10,6 +11,7 @@ use regex_lite::Regex;
 use serde::{Serialize, Serializer};
 use sysinfo::System;
 
+pub use driver::GpuDriver;
 pub use reporting::{CrashReporter, LaunchContext};
 pub use support::{
     CrashReport, Filed, ReportError, ReportProblem, SupportEndpoints, crashed_player_session, file,
@@ -35,6 +37,7 @@ enum ReportKind {
 struct Report {
     path: PathBuf,
     kind: ReportKind,
+    driver: Option<GpuDriver>,
 }
 
 impl Report {
@@ -62,6 +65,13 @@ impl Report {
         }
     }
 
+    fn with_driver(self) -> Self {
+        let driver = self
+            .read()
+            .and_then(|text| GpuDriver::find(self.kind, &text, cfg!(windows)));
+        Self { driver, ..self }
+    }
+
     fn summary(&self) -> Vec<String> {
         self.read()
             .map(|text| summarize(self.kind, &text))
@@ -84,8 +94,9 @@ impl Crash {
         game_log: &Path,
         started: SystemTime,
     ) -> Self {
-        let report =
-            find_report(game_directory, started).or_else(|| find_loader_error(game_log, started));
+        let report = find_report(game_directory, started)
+            .map(Report::with_driver)
+            .or_else(|| find_loader_error(game_log, started));
         log::warn!(
             "The game crashed with code {}; report: {}",
             describe_code(code, cfg!(windows)),
@@ -102,6 +113,10 @@ impl Crash {
 
     pub fn report_path(&self) -> Option<&Path> {
         self.report.as_ref().map(|report| report.path.as_path())
+    }
+
+    pub fn driver(&self) -> Option<GpuDriver> {
+        self.report.as_ref().and_then(|report| report.driver)
     }
 
     pub fn details(&self, launcher_version: &str) -> String {
@@ -129,11 +144,13 @@ impl Serialize for Crash {
             code: Option<i32>,
             hex: Option<String>,
             report: Option<String>,
+            driver: Option<GpuDriver>,
         }
         View {
             code: self.code,
             hex: self.code.filter(|_| cfg!(windows)).map(hex),
             report: self.report.as_ref().map(Report::file_name),
+            driver: self.driver(),
         }
         .serialize(serializer)
     }
@@ -168,7 +185,14 @@ fn find_report(game_directory: &Path, since: SystemTime) -> Option<Report> {
         .chain(jvm)
         .filter_map(|(path, kind)| {
             let modified = std::fs::metadata(&path).ok()?.modified().ok()?;
-            (modified >= since).then_some((modified, Report { path, kind }))
+            (modified >= since).then_some((
+                modified,
+                Report {
+                    path,
+                    kind,
+                    driver: None,
+                },
+            ))
         })
         .max_by_key(|(modified, _)| *modified)
         .map(|(_, report)| report)
@@ -183,6 +207,7 @@ fn find_loader_error(game_log: &Path, since: SystemTime) -> Option<Report> {
     let report = Report {
         path: game_log.to_path_buf(),
         kind: ReportKind::GameLog,
+        driver: None,
     };
     fabric::LoaderError::find(&report.read()?)?;
     Some(report)
@@ -333,6 +358,10 @@ fn jvm_fingerprint(text: &str) -> Option<Vec<String>> {
 }
 
 fn problematic_module(text: &str) -> Option<Vec<String>> {
+    problematic_frame_module(text).map(|module| vec![module.to_string()])
+}
+
+fn problematic_frame_module(text: &str) -> Option<&str> {
     let frame = text
         .lines()
         .filter_map(|line| line.strip_prefix('#'))
@@ -341,8 +370,7 @@ fn problematic_module(text: &str) -> Option<Vec<String>> {
         .nth(1)?;
     let module = frame.split_once('[')?.1.split_once(']')?.0;
     let (name, offset) = module.split_once('+')?;
-    (!name.is_empty() && !name.starts_with("0x") && offset.starts_with("0x"))
-        .then(|| vec![module.to_string()])
+    (!name.is_empty() && !name.starts_with("0x") && offset.starts_with("0x")).then_some(module)
 }
 
 // 문제 프레임이 없는 메모리 부족·내부 오류는 종류와 HotSpot 소스 파일로 묶는다. 줄 번호는 JDK 판마다, 바이트 수와 pid 는
@@ -513,6 +541,30 @@ mod tests {
                 .kind,
             ReportKind::Minecraft
         );
+    }
+
+    #[test]
+    fn tells_the_screen_which_graphics_driver_the_game_crashed_in() {
+        let game = tempfile::tempdir().unwrap();
+        let started = SystemTime::now() - Duration::from_secs(600);
+        let log = game.path().join("logs").join("launcher-game.log");
+        let hs_err = game.path().join("hs_err_pid1.log");
+        write_with(
+            &hs_err,
+            "# Problematic frame:\n# C  [igxelpicd64.dll+0x1b6d01]\n#\n",
+            started + Duration::from_secs(5),
+        );
+        let crash = Crash::detect(Some(-1_073_741_819), game.path(), &log, started);
+        assert_eq!(crash.driver(), Some(GpuDriver::Intel));
+        assert_eq!(serde_json::to_value(&crash).unwrap()["driver"], "INTEL");
+
+        write_with(
+            &hs_err,
+            "# Problematic frame:\n# C  [freetype.dll+0x1dd4]\n#\n",
+            started + Duration::from_secs(5),
+        );
+        let crash = Crash::detect(Some(-1_073_741_819), game.path(), &log, started);
+        assert!(serde_json::to_value(&crash).unwrap()["driver"].is_null());
     }
 
     #[test]

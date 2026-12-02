@@ -1,11 +1,13 @@
 import heroUrl from "./assets/images/bg.webp";
 import logoUrl from "./assets/images/logo.webp";
 import { h, icon, Icons } from "./dom";
-import type { Crash, CrashReportFiled } from "./events";
+import type { Crash, CrashReportFiled, GpuDriver } from "./events";
 import { gigabytes } from "./format";
 
 const SETTINGS_HEIGHT = 496;
 const CRASH_REPORT_HEIGHT = 344;
+const CRASH_DRIVER_HEIGHT = 348;
+const CRASH_REPORT_DRIVER_HEIGHT = 372;
 const CRASH_NOTE_HEIGHT = 344;
 const COPY_FEEDBACK_MS = 2000;
 const NOTE_LIMIT = 500;
@@ -221,6 +223,7 @@ export function errorScreen(chrome: Chrome, content: ErrorContent): HTMLElement 
 export interface CrashActions {
   openLogs(): void;
   openReport(): void;
+  openDriverPage(): void;
   copy(): Promise<void>;
   report(note: string | null): Promise<CrashReportFiled>;
   resize(): void;
@@ -232,11 +235,25 @@ function infoRow(label: string, ...values: (Node | string | null)[]): HTMLElemen
   return h("div", { class: "row" }, h("span", { class: "row-label" }, label), ...values);
 }
 
+const DRIVER_VENDORS: Record<Exclude<GpuDriver, "UNKNOWN">, string> = { INTEL: "Intel", NVIDIA: "NVIDIA", AMD: "AMD" };
+
+function driverGuide(driver: GpuDriver | null): string | null {
+  if (driver === null) return null;
+  return driver === "UNKNOWN" ? "그래픽 카드 제조사 사이트에서 드라이버를 업데이트해 주세요." : "그래픽 드라이버를 최신으로 업데이트해 주세요.";
+}
+
+function crashHeight(crash: Crash): number | undefined {
+  if (crash.report) return crash.driver ? CRASH_REPORT_DRIVER_HEIGHT : CRASH_REPORT_HEIGHT;
+  return crash.driver ? CRASH_DRIVER_HEIGHT : undefined;
+}
+
 export function crashScreen(chrome: Chrome, crash: Crash, on: CrashActions): HTMLElement {
   const code =
     crash.code === null
       ? [h("span", { class: "row-name" }, "알 수 없음")]
       : [h("span", { class: "row-name" }, String(crash.code)), crash.hex && h("span", { class: "caption" }, crash.hex)];
+  const guideText = driverGuide(crash.driver);
+  const guide = guideText === null ? null : h("p", { class: "body" }, guideText);
   const rows = h("div", { class: "rows" }, infoRow("코드", ...code), crash.report && infoRow("보고서", h("span", { class: "row-name" }, crash.report)));
   const copy = pill("정보 복사", "secondary small", () => {
     void on.copy().then(
@@ -262,9 +279,12 @@ export function crashScreen(chrome: Chrome, crash: Crash, on: CrashActions): HTM
   const report = pill("보고하기", "ghost aside", () => composing(true));
   const cancel = pill("취소", "ghost aside", () => composing(false));
   const send = pill("보내기", "primary", () => void submit());
-  const idle = [report, pill("닫기", "secondary", on.close), pill("다시 시작", "primary", on.restart)];
+  const vendor = crash.driver && crash.driver !== "UNKNOWN" ? DRIVER_VENDORS[crash.driver] : null;
+  // 버튼 넷은 창 폭을 넘는다. 닫기는 머리말의 닫기 단추가 대신한다
+  const driverPage = vendor && pill(`${vendor} 드라이버`, "secondary", on.openDriverPage, icon(Icons.external, 15, 2.4));
+  const idle = [report, driverPage || pill("닫기", "secondary", on.close), pill("다시 시작", "primary", on.restart)];
 
-  const idleHeight = crash.report ? String(CRASH_REPORT_HEIGHT) : undefined;
+  const idleHeight = crashHeight(crash)?.toString();
   const composing = (open: boolean) => {
     const height = open ? String(CRASH_NOTE_HEIGHT) : idleHeight;
     if (height !== screen.dataset.height) {
@@ -272,6 +292,7 @@ export function crashScreen(chrome: Chrome, crash: Crash, on: CrashActions): HTM
       else delete screen.dataset.height;
       on.resize();
     }
+    if (guide) guide.hidden = open;
     rows.hidden = open;
     opens.hidden = open;
     compose.hidden = !open;
@@ -307,7 +328,7 @@ export function crashScreen(chrome: Chrome, crash: Crash, on: CrashActions): HTM
     true,
     errorBadge(),
     null,
-    h("div", { class: "text" }, h("h1", { class: "title" }, "게임이 꺼졌어요"), rows, opens, compose),
+    h("div", { class: "text" }, h("h1", { class: "title" }, "게임이 꺼졌어요"), guide, rows, opens, compose),
     spacer(),
     actions(...idle, cancel, send),
   );

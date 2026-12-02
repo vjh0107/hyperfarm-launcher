@@ -13,10 +13,13 @@ export type Problem =
   | "GAME_RUNNING"
   | "GAME_EXITED";
 
+export type GpuDriver = "INTEL" | "NVIDIA" | "AMD" | "UNKNOWN";
+
 export interface Crash {
   code: number | null;
   hex: string | null;
   report: string | null;
+  driver: GpuDriver | null;
 }
 
 export interface CrashReportFiled {
