@@ -150,6 +150,7 @@ async function showCrash(crash: Crash): Promise<void> {
   const screen = crashScreen(chrome, crash, {
     openLogs: () => void invoke("open_log_folder"),
     openReport: () => void invoke("open_crash_report"),
+    openDriverPage: () => void invoke("open_driver_page"),
     copy: () => (details === null ? Promise.reject(new Error("no crash to copy")) : navigator.clipboard.writeText(details)),
     report: (note) => invoke<CrashReportFiled>("report_crash", { note }),
     resize: () => fit(screen),

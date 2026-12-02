@@ -23,7 +23,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
 
-use crash::{Crash, Filed, ReportError};
+use crash::{Crash, Filed, GpuDriver, ReportError};
 use flow::{LaunchEvent, LaunchFlow, Step};
 use install::options::WorkArea;
 use launch::GameProcess;
@@ -253,6 +253,20 @@ fn open_crash_report(app: AppHandle, flow: State<'_, Flow>) {
         .open_path(report.to_string_lossy(), None::<&str>)
     {
         log::warn!("Could not open the crash report: {error}");
+    }
+}
+
+#[tauri::command]
+fn open_driver_page(app: AppHandle, flow: State<'_, Flow>) {
+    let Some(page) = flow
+        .crash()
+        .and_then(|crash| crash.driver())
+        .and_then(GpuDriver::download_page)
+    else {
+        return;
+    };
+    if let Err(error) = app.opener().open_url(page, None::<&str>) {
+        log::warn!("Could not open the graphics driver page: {error}");
     }
 }
 
@@ -588,6 +602,7 @@ pub fn run() {
             crash_details,
             report_crash,
             open_crash_report,
+            open_driver_page,
             open_log_folder,
         ])
         .build(tauri::generate_context!())
