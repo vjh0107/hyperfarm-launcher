@@ -129,17 +129,26 @@ cd src-tauri && HYPERFARM_TEST_LIVE_HOME=/tmp/hyperfarm-live cargo test installs
 바꾼다. 작업 흐름과 릴리스 순서는 [CONTRIBUTING](CONTRIBUTING.md) 에 있다.
 
 `release` 환경 secrets: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`(업데이트 서명),
-`MACOS_SIGNING_CERTIFICATE`(p12 base64), `MACOS_SIGNING_CERTIFICATE_PASSWORD`(macOS 앱 서명),
-`R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY`, `R2_SECRET_KEY`. 이 환경은 main 과 `v*` 태그에서만 열린다.
+`APPLE_CERTIFICATE`(Developer ID Application 인증서 p12 base64), `APPLE_CERTIFICATE_PASSWORD`,
+`APPLE_SIGNING_IDENTITY`(macOS 앱 서명), `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_PRIVATE_KEY`(notarization 에
+쓰는 App Store Connect API 키의 Key ID, Issuer ID, `.p8` 내용), `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY`,
+`R2_SECRET_KEY`. 이 환경은 main 과 `v*` 태그에서만 열린다.
 
-macOS 앱은 `HyperFarm Launcher` 자체 서명 인증서로 서명하고 notarization 은 하지 않는다. 서명이 하는 일은 TCC 가
-마이크 허용을 그 인증서에 묶어 기억하게 하는 것뿐이라 Gatekeeper 는 이 앱을 확인된 개발자의 것으로 보지 않는다.
-브라우저로 받은 dmg 의 앱에는 quarantine 표시가 붙어, macOS 판에 따라 "확인할 수 없음" 이나 "손상되었기 때문에 열 수
-없습니다" 가 뜬다. 앞의 것은 시스템 설정의 개인정보 보호 및 보안에서 "그래도 열기" 로 열고(macOS 15 부터는 우클릭
-"열기" 로는 넘어가지 않는다), 뒤의 것은 그 단추도 없으므로 응용 프로그램 폴더로 옮긴 뒤 터미널에서
-`xattr -dr com.apple.quarantine /Applications/HyperFarm.app` 을 한 번 돌린다. 설치한 뒤 updater 가 받는 판에는 이
-표시가 붙지 않는다. 경고를 없애려면 Apple Developer ID 인증서와 notarization 이 있어야 한다. **인증서를 바꾸면
-모든 플레이어가 마이크 권한을 다시 받는다** — 바꿀 때는 `smoke.yml` 의 `SIGNING_CERTIFICATE_SHA1` 도 함께 바꾼다.
+macOS 앱은 Developer ID Application 인증서(Team ID `45DT7RKWNJ`)로 서명하고, notarization 을 받아 ticket 을 앱에
+붙인다(staple). 인증서를 keychain 에 넣고 서명·notarize·staple 하는 것은 tauri 가 `APPLE_*` 환경 변수로 하고,
+`release.yml` 은 그 뒤에 requirement 가 Team ID 에 묶였는지와 Gatekeeper 가 Notarized Developer ID 로 받아들이는지
+본다. 브라우저로 받은 dmg 의 앱도 인터넷에서 받은 앱이라는 확인 한 번으로 열린다.
+
+**Team ID 가 다른 인증서로 바꾸면 모든 플레이어가 마이크 권한을 다시 받는다.** TCC 는 마이크 허용을 앱 서명의 designated
+requirement 에 묶어 기억한다. 자체 서명 인증서에서 Developer ID 로 넘어간 0.1.22 에서 모든 macOS 플레이어가 한 번
+다시 받는다. Developer ID 서명의 requirement 는 인증서 하나가 아니라 Apple 이 발급했다는 것과 Team ID 에 묶이므로,
+인증서가 만료(2028-01-04)되기 전에 같은 Team ID 로 다시 발급해 바꾸면 허용은 남는다. Team ID 가 바뀌면
+`release.yml` 과 `smoke.yml` 의 `DEVELOPER_TEAM_ID` 를 함께 바꾼다.
+
+**0.1.22 이후에 0.1.21 이하로 Rollback 하면 서명이 다시 바뀐다.** 그 판들은 자체 서명 인증서로 서명돼 있어, 내려갈 때와
+고친 판으로 다시 올라올 때 모든 macOS 플레이어가 마이크 권한을 한 번씩 다시 받고, 저장된 계정을 읽을 때 keychain 암호를
+물을 수 있다. 그동안 웹에서 받는 dmg 도 notarize 되지 않은 판이라 Gatekeeper 경고가 다시 뜬다. 그 경계를 넘는 Rollback 은
+고친 판을 곧바로 낼 수 없을 때만 쓴다.
 
 Windows 코드 서명은 아직 없다. SmartScreen 은 "추가 정보" → "실행" 으로 넘어가지만, 스마트 앱 컨트롤이 켜진 PC 는
 서명되지 않은 실행 파일을 넘길 길 없이 막는다. 그 PC 에서 쓰려면 Windows 보안의 앱 및 브라우저 컨트롤에서 스마트
