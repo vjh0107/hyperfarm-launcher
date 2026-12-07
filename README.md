@@ -134,10 +134,12 @@ cd src-tauri && HYPERFARM_TEST_LIVE_HOME=/tmp/hyperfarm-live cargo test installs
 쓰는 App Store Connect API 키의 Key ID, Issuer ID, `.p8` 내용), `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY`,
 `R2_SECRET_KEY`. 이 환경은 main 과 `v*` 태그에서만 열린다.
 
-macOS 앱은 Developer ID Application 인증서(Team ID `45DT7RKWNJ`)로 서명하고, notarization 을 받아 ticket 을 앱에
-붙인다(staple). 인증서를 keychain 에 넣고 서명·notarize·staple 하는 것은 tauri 가 `APPLE_*` 환경 변수로 하고,
-`release.yml` 은 그 뒤에 requirement 가 Team ID 에 묶였는지와 Gatekeeper 가 Notarized Developer ID 로 받아들이는지
-본다. 브라우저로 받은 dmg 의 앱도 인터넷에서 받은 앱이라는 확인 한 번으로 열린다.
+macOS 앱은 Developer ID Application 인증서(Team ID `45DT7RKWNJ`)로 서명하고, notarization 을 받아 ticket 을 앱과
+dmg 에 붙인다(staple). 인증서를 keychain 에 넣고 앱을 서명·notarize·staple 하는 것은 tauri 가 `APPLE_*` 환경 변수로
+한다. tauri 는 dmg 를 서명만 하므로, dmg 는 `release.yml` 이 따로 notarize·staple 해 draft 의 같은 자산을 바꾼다.
+브라우저로 받은 dmg 는 Gatekeeper 가 안의 앱보다 먼저 보므로 dmg 에 ticket 이 없으면 앱이 notarize 돼 있어도 막힌다.
+`release.yml` 은 그 뒤에 앱의 requirement 가 Team ID 에 묶였는지와 Gatekeeper 가 앱과 dmg 를 Notarized Developer ID 로
+받아들이는지 본다. 브라우저로 받은 dmg 의 앱도 인터넷에서 받은 앱이라는 확인 한 번으로 열린다.
 
 **Team ID 가 다른 인증서로 바꾸면 모든 플레이어가 마이크 권한을 다시 받는다.** TCC 는 마이크 허용을 앱 서명의 designated
 requirement 에 묶어 기억한다. 자체 서명 인증서에서 Developer ID 로 넘어간 0.1.22 에서 모든 macOS 플레이어가 한 번
@@ -149,6 +151,10 @@ requirement 에 묶어 기억한다. 자체 서명 인증서에서 Developer ID 
 고친 판으로 다시 올라올 때 모든 macOS 플레이어가 마이크 권한을 한 번씩 다시 받고, 저장된 계정을 읽을 때 keychain 암호를
 물을 수 있다. 그동안 웹에서 받는 dmg 도 notarize 되지 않은 판이라 Gatekeeper 경고가 다시 뜬다. 그 경계를 넘는 Rollback 은
 고친 판을 곧바로 낼 수 없을 때만 쓴다.
+
+**0.1.22 로 Rollback 해도 웹에서 새로 받는 dmg 는 막힌다.** 0.1.22 는 앱만 notarize 되고 dmg 는 서명만 된 판이라, 그
+dmg 에는 ticket 이 없어 Gatekeeper 가 받아들이지 않는다. 이미 설치한 사람의 자동 업데이트는 dmg 가 아니라
+`HyperFarm.app.tar.gz` 를 받으므로 영향이 없다. 서명은 그대로라 마이크 권한도 다시 묻지 않는다.
 
 Windows 코드 서명은 아직 없다. SmartScreen 은 "추가 정보" → "실행" 으로 넘어가지만, 스마트 앱 컨트롤이 켜진 PC 는
 서명되지 않은 실행 파일을 넘길 길 없이 막는다. 그 PC 에서 쓰려면 Windows 보안의 앱 및 브라우저 컨트롤에서 스마트

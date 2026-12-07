@@ -81,7 +81,9 @@ Actions 의 **Rollback** 을 손으로 돌립니다.
 | 모드 구성 | `pack` | 그 manifest 를 게시한 main 커밋 SHA | `manifest.json` 이 그 판을 가리키고, 다음 실행에서 모드가 그 구성으로 맞춰집니다 |
 
 0.1.21 이하는 Developer ID 이전의 자체 서명 판이라, 0.1.22 이후에 그 판으로 되돌리면 macOS 플레이어가 마이크 권한을
-다시 허용하고 Gatekeeper 경고도 돌아옵니다([README](README.md) 의 `## 배포`).
+다시 허용하고 Gatekeeper 경고도 돌아옵니다. 0.1.22 는 dmg 가 notarize 되지 않은 판이라 그 판으로 되돌리면 웹에서 새로
+받는 dmg 를 Gatekeeper 가 막습니다. 이미 설치한 런처의 자동 업데이트는 dmg 가 아니라 `HyperFarm.app.tar.gz` 를 받으므로
+영향이 없습니다([README](README.md) 의 `## 배포`).
 
 되돌린 뒤에는 원인을 고친 판을 새로 내야 합니다. main 에 남은 것을 고치지 않고 다음 판을 내면 같은 문제가 다시
 나갑니다.
