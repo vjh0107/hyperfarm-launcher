@@ -99,6 +99,15 @@ jobs:
             codesign -d -r- mnt/HyperFarm.app 2>&1 | grep -F "certificate root = H\"$SIGNING_CERTIFICATE_SHA1\"" ||
               { echo "::error::the app is not bound to the HyperFarm Launcher certificate"; exit 1; }
           fi
+          # 0.1.22 까지는 안의 앱만 공증하고 dmg 는 서명만 했다. 그 판으로 되돌린 뒤의 smoke 가 늘 실패하지 않게 그 뒤의 판에서만 본다
+          if [ "$(printf '%s\n' 0.1.22 "$version" | sort -V | tail -1)" != 0.1.22 ]; then
+            xcrun stapler validate HyperFarm.dmg
+            assessment=$(spctl --assess --type open --context context:primary-signature -vv HyperFarm.dmg 2>&1) ||
+              { echo "$assessment"; echo "::error::Gatekeeper rejects the disk image"; exit 1; }
+            echo "$assessment"
+            grep -qx "source=Notarized Developer ID" <<< "$assessment" ||
+              { echo "::error::Gatekeeper does not see the disk image as notarized"; exit 1; }
+          fi
           test -L mnt/Applications
           cp -R mnt/HyperFarm.app .
           hdiutil detach mnt
