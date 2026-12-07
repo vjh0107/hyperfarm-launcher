@@ -106,14 +106,17 @@ jobs:
           RELEASE_ID: ${{ needs.prepare.outputs.release-id }}
         run: |
           dmg="src-tauri/target/${{ matrix.target }}/release/bundle/dmg/HyperFarm_${GITHUB_REF_NAME#v}_universal.dmg"
+          # Release·Rollback·Pack 이 concurrency group 하나를 쓴다. 상한이 없으면 Apple 대기열이 멈춘 동안 job 의 6시간
+          # 상한까지 Rollback 과 Pack 이 기다린다
           result=$(xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" \
-            --issuer "$APPLE_API_ISSUER" --wait --output-format json) || true
+            --issuer "$APPLE_API_ISSUER" --wait --timeout 1h --output-format json) || true
           echo "$result"
           id=$(jq -r '.id // empty' <<< "$result")
           status=$(jq -r '.status // empty' <<< "$result")
           if [ "$status" != Accepted ]; then
             if [ -n "$id" ]; then
-              xcrun notarytool log "$id" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER"
+              xcrun notarytool log "$id" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" ||
+                echo "::warning::no notarization log for $id"
             fi
             echo "::error::notarization of the disk image ended with ${status:-no status}"
             exit 1
