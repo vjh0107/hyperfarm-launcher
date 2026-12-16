@@ -120,15 +120,15 @@ fn keeps_windows_line_endings() {
 fn creates_the_file_with_the_data_version_defaults_and_scale() {
     assert_eq!(
         edit(None, &korean(), Some(2), false).unwrap(),
-        format!("version:5023\nlang:ko_kr\n{}guiScale:2\n", bound())
+        format!("version:5136\nlang:ko_kr\n{}guiScale:2\n", bound())
     );
     assert_eq!(
         edit(None, &korean(), None, false).unwrap(),
-        format!("version:5023\nlang:ko_kr\n{}", bound())
+        format!("version:5136\nlang:ko_kr\n{}", bound())
     );
     assert_eq!(
         edit(None, &BTreeMap::new(), None, false).unwrap(),
-        format!("version:5023\n{}", bound())
+        format!("version:5136\n{}", bound())
     );
 }
 
@@ -242,7 +242,7 @@ async fn fills_the_scale_once_and_then_leaves_the_players_choice() {
     prepare(&file, &korean(), fhd, false).await;
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),
-        format!("version:5023\nlang:ko_kr\n{}guiScale:2\n", bound())
+        format!("version:5136\nlang:ko_kr\n{}guiScale:2\n", bound())
     );
 
     let chosen = format!("version:5023\nlang:en_us\nguiScale:3\n{}", bound());
