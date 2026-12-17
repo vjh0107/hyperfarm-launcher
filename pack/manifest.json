@@ -19,10 +19,10 @@
     },
     {
       "id": "iris",
-      "fileName": "iris-fabric-1.12.4-hyperfarm.1-mc26.4.jar",
-      "url": "https://pack.hyperf.kr/launcher/mods/iris-fabric-1.12.4-hyperfarm.1-mc26.4.jar",
-      "sha512": "3e3e791929b78286a081cce8caaeb8ae09de4b3f7ff4a6a12ad21e6157ef04e724d0a70d9cc19235b7ceeba6643d216c36696957c56cefe44aa9366cb5af2ca0",
-      "size": 3377116
+      "fileName": "iris-fabric-1.12.4+mc26.4.jar",
+      "url": "https://cdn.modrinth.com/data/YL57xq9U/versions/ZPKMScvh/iris-fabric-1.12.4%2Bmc26.4.jar",
+      "sha512": "fa6d570ea23344e18ae9411fa6d15a6bd5271dead1a246ea6a65160555b399d05da444d4ee44a3f2eb1a08af4f327e38c621c57247b296deda3ed36ff7619cae",
+      "size": 3346045
     },
     {
       "id": "lithium",
