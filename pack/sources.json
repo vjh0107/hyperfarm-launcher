@@ -6,8 +6,8 @@
   "crashReportDsn": "https://e283d3150aef4a3a849539faaf1c21ef@crash.hyperf.kr/1",
   "mods": [
     {"slug": "fabric-api", "version": "0.169.4+26.4"},
-    {"slug": "sodium", "version": "mc26.4-0.9.4-fabric"},
-    {"id": "iris", "url": "https://pack.hyperf.kr/launcher/mods/iris-fabric-1.12.4-hyperfarm.1-mc26.4.jar"},
+    {"slug": "sodium"},
+    {"slug": "iris"},
     {"slug": "lithium"},
     {"slug": "ferrite-core"},
     {"slug": "immediatelyfast"},
