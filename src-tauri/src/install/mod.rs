@@ -6,7 +6,7 @@ pub mod metadata;
 pub mod options;
 pub mod pack;
 pub mod rules;
-mod server_pack;
+pub mod server_pack;
 
 use std::path::{Path, PathBuf};
 
