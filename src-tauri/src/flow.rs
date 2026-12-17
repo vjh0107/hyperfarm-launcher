@@ -20,6 +20,7 @@ use crate::http::Http;
 use crate::install::download::Progress;
 use crate::install::options::{self, WorkArea};
 use crate::install::rules::{Platform, WINDOWS_JAVA};
+use crate::install::server_pack::ServerPack;
 use crate::install::{
     DownloadPlan, GameInstaller, GameLayout, InstallListener, Installation, pack,
 };
@@ -110,6 +111,7 @@ struct Prepared {
     default_options: BTreeMap<String, String>,
     crash_report_dsn: Option<String>,
     hyperfarm_mod: Option<String>,
+    server_pack: Option<String>,
     at: Instant,
 }
 
@@ -397,6 +399,7 @@ impl LaunchFlow {
         let kept = self.prepared.lock().unwrap().take();
         let prepared = match kept {
             Some(prepared) if step == Step::Play && prepared.at.elapsed() < PREPARED_FOR => {
+                self.recheck_server_pack(&prepared).await;
                 Ok(prepared)
             }
             kept => {
@@ -428,6 +431,18 @@ impl LaunchFlow {
         self.start(prepared)
             .await
             .map(|process| Outcome::Started(Box::new(process)))
+    }
+
+    // 창을 열 때 준비해 둔 뒤 시작을 누르기 전에 게임서버가 새 팩을 올렸을 수 있다(2026-12-17 26.4 승격). 바뀌었으면
+    // prepare 가 옛 팩의 기록을 지우므로 옛 팩을 싣지 않고, 새 팩은 접속할 때 서버가 보낸다
+    async fn recheck_server_pack(&self, prepared: &Prepared) {
+        let Some(url) = &prepared.server_pack else {
+            return;
+        };
+        let pack = ServerPack::new(url, &prepared.layout.root);
+        if pack.prepare(self.http.client()).await.is_some() {
+            log::info!("The server resource pack changed after the launch was prepared");
+        }
     }
 
     fn signed_out_since(&self, sign_outs: u64) -> bool {
@@ -501,6 +516,7 @@ impl LaunchFlow {
             installation,
             layout,
             hyperfarm_mod: pack.hyperfarm_mod_version().map(str::to_string),
+            server_pack: pack.server_resource_pack_url.clone(),
             minecraft_version: pack.minecraft_version,
             crash_report_dsn: pack.crash_report_dsn,
             default_options: pack.default_options,
