@@ -45,10 +45,12 @@ impl ServerPack {
             Ok(response) if response.status().is_success() => response,
             Ok(response) => {
                 log::warn!("The server resource pack answered {}", response.status());
+                self.forget().await;
                 return None;
             }
             Err(error) => {
                 log::warn!("Could not reach the server resource pack: {error}");
+                self.forget().await;
                 return None;
             }
         };
@@ -73,6 +75,7 @@ impl ServerPack {
         if self.current(&version).await {
             return None;
         }
+        self.forget().await;
         let staging = self.downloads.join(STAGING);
         let _ = tokio::fs::remove_file(&staging).await;
         // 게임서버는 팩을 한 경로에 덮어쓰고 플레이어에게는 서명 쿼리가 붙은 주소를 준다. 쿼리 없는 주소는 Cloudflare 가
@@ -117,6 +120,20 @@ impl ServerPack {
         tokio::fs::write(&record_file, json)
             .await
             .map_err(io_error(&record_file))
+    }
+
+    // 모드는 기록이 가리키는 팩을 게임을 켤 때 싣는다. 새 판을 받지 못한 채 기록을 남기면 Minecraft 판이 바뀐 날
+    // 옛 판의 셰이더를 실어 화면이 검게 멈춘다(2026-12-17 26.4 운영). 기록이 없으면 접속 때 서버가 팩을 보낸다
+    async fn forget(&self) {
+        let record_file = self.downloads.join(RECORD);
+        match tokio::fs::remove_file(&record_file).await {
+            Ok(()) => log::info!("Dropped the record of the old server resource pack"),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => log::warn!(
+                "Could not drop the record of the old server resource pack at {}: {error}",
+                record_file.display()
+            ),
+        }
     }
 
     async fn current(&self, version: &str) -> bool {
@@ -317,6 +334,49 @@ mod tests {
         std::fs::remove_dir_all(game.path().join("downloads").join(PACK_DIRECTORY)).unwrap();
 
         assert!(pack.prepare(&client).await.is_some());
+    }
+
+    #[tokio::test]
+    async fn forgets_the_old_pack_when_the_new_one_could_not_be_fetched() {
+        let game = tempfile::tempdir().unwrap();
+        let client = reqwest::Client::new();
+        let server = serve("\"a\"").await;
+        let pack = ServerPack::new(&format!("{}/pack.zip", server.uri()), game.path());
+        let pending = pack.prepare(&client).await.unwrap();
+        download(&pending).await;
+        pack.finish(pending).await.unwrap();
+        let record = game.path().join("downloads").join(RECORD);
+        assert!(record.exists());
+
+        server.reset().await;
+        Mock::given(method("HEAD"))
+            .respond_with(ResponseTemplate::new(200).insert_header("ETag", "\"b\""))
+            .mount(&server)
+            .await;
+        let pending = pack.prepare(&client).await.unwrap();
+        pack.finish(pending).await.unwrap();
+
+        assert!(!record.exists());
+    }
+
+    #[tokio::test]
+    async fn forgets_the_old_pack_when_the_server_cannot_say_which_is_current() {
+        let game = tempfile::tempdir().unwrap();
+        let client = reqwest::Client::new();
+        let server = serve("\"a\"").await;
+        let pack = ServerPack::new(&format!("{}/pack.zip", server.uri()), game.path());
+        let pending = pack.prepare(&client).await.unwrap();
+        download(&pending).await;
+        pack.finish(pending).await.unwrap();
+
+        server.reset().await;
+        Mock::given(method("HEAD"))
+            .respond_with(ResponseTemplate::new(503))
+            .mount(&server)
+            .await;
+
+        assert!(pack.prepare(&client).await.is_none());
+        assert!(!game.path().join("downloads").join(RECORD).exists());
     }
 
     #[tokio::test]
