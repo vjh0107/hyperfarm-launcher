@@ -48,7 +48,9 @@ fn adds_the_switch_to_a_config_that_lacks_it() {
 #[test]
 fn leaves_a_config_that_already_has_it_off() {
     assert_eq!(
-        edit_immediatelyfast(Some(r#"{"font_atlas_resizing": false, "font_atlas_size": 1024}"#)),
+        edit_immediatelyfast(Some(
+            r#"{"font_atlas_resizing": false, "font_atlas_size": 1024}"#
+        )),
         None
     );
 }
