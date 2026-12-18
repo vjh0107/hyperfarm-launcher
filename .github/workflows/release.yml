@@ -95,6 +95,41 @@ jobs:
           releaseId: ${{ needs.prepare.outputs.release-id }}
           includeUpdaterJson: true
           args: --target ${{ matrix.target }}
+      # tauri 는 .app 만 공증하고 그 뒤에 만든 dmg 는 서명만 한다. 브라우저로 받은 dmg 는 Gatekeeper 가 안의 앱보다
+      # 먼저 평가하므로 티켓이 없으면 앱이 공증돼 있어도 막힌다. publish 가 draft 의 자산을 R2 에 올리므로 여기서 바꿔 둔다
+      - name: Notarize the disk image
+        if: runner.os == 'macOS'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release-id }}
+        run: |
+          dmg="src-tauri/target/${{ matrix.target }}/release/bundle/dmg/HyperFarm_${GITHUB_REF_NAME#v}_universal.dmg"
+          # Release·Rollback·Pack 이 concurrency group 하나를 쓴다. 상한이 없으면 Apple 대기열이 멈춘 동안 job 의 6시간
+          # 상한까지 Rollback 과 Pack 이 기다린다
+          result=$(xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" \
+            --issuer "$APPLE_API_ISSUER" --wait --timeout 1h --output-format json) || true
+          echo "$result"
+          id=$(jq -r '.id // empty' <<< "$result")
+          status=$(jq -r '.status // empty' <<< "$result")
+          if [ "$status" != Accepted ]; then
+            if [ -n "$id" ]; then
+              xcrun notarytool log "$id" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" ||
+                echo "::warning::no notarization log for $id"
+            fi
+            echo "::error::notarization of the disk image ended with ${status:-no status}"
+            exit 1
+          fi
+          xcrun stapler staple "$dmg"
+          # 처음부터 다시 돌린 Release 는 같은 태그의 draft 를 하나 더 만든다. 태그가 옛 draft 로 풀리면 이 draft 에는
+          # staple 하지 않은 dmg 가 남아 그대로 R2 에 올라간다
+          release=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)
+          if [ "$release" != "$RELEASE_ID" ]; then
+            echo "::error::$GITHUB_REF_NAME resolves to release $release, not the draft $RELEASE_ID"
+            exit 1
+          fi
+          gh release upload "$GITHUB_REF_NAME" "$dmg" --repo "$GITHUB_REPOSITORY" --clobber
       # tauri 는 notarization 자격 증명이 없으면 warn 한 줄로 건너뛰고 stapler 의 실패도 보지 않는다. 그대로 게시하면
       # 새로 받은 플레이어의 첫 실행을 Gatekeeper 가 막으므로 여기서 멈춘다
       - name: Check the macOS signature
@@ -117,6 +152,13 @@ jobs:
           echo "$assessment"
           grep -qx "source=Notarized Developer ID" <<< "$assessment" ||
             { echo "::error::Gatekeeper does not see the app as notarized"; exit 1; }
+          dmg="src-tauri/target/${{ matrix.target }}/release/bundle/dmg/HyperFarm_${GITHUB_REF_NAME#v}_universal.dmg"
+          xcrun stapler validate "$dmg"
+          assessment=$(spctl --assess --type open --context context:primary-signature -vv "$dmg" 2>&1) ||
+            { echo "$assessment"; echo "::error::Gatekeeper rejects the disk image"; exit 1; }
+          echo "$assessment"
+          grep -qx "source=Notarized Developer ID" <<< "$assessment" ||
+            { echo "::error::Gatekeeper does not see the disk image as notarized"; exit 1; }
 
   # 웹의 받기 단추와 런처의 자동 업데이트가 pack.hyperf.kr/launcher/ 의 고정 이름을 본다(hyperfarm-web 의
   # src/lib/launcher.ts, tauri.conf.json 의 updater). 판마다 releases/<판>/ 에 남긴 뒤 고정 이름을 그 판으로 올리므로
