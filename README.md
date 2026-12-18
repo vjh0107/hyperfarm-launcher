@@ -151,8 +151,8 @@ requirement 에 묶어 기억한다. 자체 서명 인증서에서 Developer ID 
 물을 수 있다. 그동안 웹에서 받는 dmg 도 notarize 되지 않은 판이라 Gatekeeper 경고가 다시 뜬다. 그 경계를 넘는 Rollback 은
 고친 판을 곧바로 낼 수 없을 때만 쓴다.
 
-**0.1.22 로 Rollback 해도 웹에서 새로 받는 dmg 는 막힌다.** 0.1.22 는 앱만 notarize 되고 dmg 는 서명만 된 판이라, 그
-dmg 에는 ticket 이 없어 Gatekeeper 가 받아들이지 않는다. 이미 설치한 사람의 자동 업데이트는 dmg 가 아니라
+**0.1.22~0.1.24 로 Rollback 해도 웹에서 새로 받는 dmg 는 막힌다.** 이 판들은 앱만 notarize 되고 dmg 는 서명만 된 판이라,
+그 dmg 에는 ticket 이 없어 Gatekeeper 가 받아들이지 않는다. 이미 설치한 사람의 자동 업데이트는 dmg 가 아니라
 `HyperFarm.app.tar.gz` 를 받으므로 영향이 없다. 서명은 그대로라 마이크 권한도 다시 묻지 않는다.
 
 Windows 코드 서명은 아직 없다. SmartScreen 은 "추가 정보" → "실행" 으로 넘어가지만, 스마트 앱 컨트롤이 켜진 PC 는
