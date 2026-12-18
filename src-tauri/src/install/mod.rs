@@ -5,6 +5,7 @@ pub mod library;
 pub mod metadata;
 pub mod options;
 pub mod pack;
+pub mod player_mods;
 pub mod rules;
 pub mod server_pack;
 

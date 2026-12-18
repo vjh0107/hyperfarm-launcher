@@ -170,7 +170,8 @@ player chooses to send:
   Minecraft name and hands that code with the player's Minecraft session to `sessionserver.mojang.com`, the same way
   the game joins a server. hyperf.kr then receives the name, the code and the report: the crash's random id, the
   launcher and Minecraft versions, the operating system, the exit code, the crash report's file name and summary lines
-  with home folders removed, and the note the player typed. It becomes a support ticket that HyperFarm staff answer.
+  with home folders removed, the file names of the jar files in the mods folder that the launcher did not install, and
+  the note the player typed. It becomes a support ticket that HyperFarm staff answer.
   The Minecraft session is sent only to Mojang.
 - **Mojang, Fabric, Modrinth and pack.hyperf.kr** serve the game, mod and update files. The launcher downloads them
   without sending account data.
@@ -180,7 +181,9 @@ player chooses to send:
   profile. Nothing is sent when Discord is not running. Players turn this off with the 디스코드 활동 표시 switch in the
   launcher's settings; it takes effect the next time the game starts.
 - **HyperFarm's crash server**, named by `crashReportDsn` in the pack manifest, receives a summary when the game exits
-  with an error: the exit code; the description, exception and first stack frame from the game's crash report, and
+  with an error: the exit code; the file names of the jar files in the mods folder that the launcher did not install,
+  and how many there are; the description, the exception, the id of the mod the error names and the first stack frame
+  outside Java, Fabric Loader and Mixin from the game's crash report, and
   when the game did not finish shutting down, the name, state and top stack frame of each thread that kept it running;
   the error line, its detail line (the `Native memory allocation` line when memory ran out, the line after the error
   for an internal error), the problematic frame and the method name of the first Java frame from the JVM's fatal error

@@ -5,12 +5,13 @@ import type { Crash, CrashReportFiled, GpuDriver } from "./events";
 import { gigabytes } from "./format";
 
 const SETTINGS_HEIGHT = 496;
-const CRASH_REPORT_HEIGHT = 344;
-const CRASH_DRIVER_HEIGHT = 348;
-const CRASH_REPORT_DRIVER_HEIGHT = 372;
+const CRASH_HEIGHT = 320;
+const CRASH_ROW_HEIGHT = 24;
+const CRASH_GUIDE_HEIGHT = 28;
 const CRASH_NOTE_HEIGHT = 344;
 const COPY_FEEDBACK_MS = 2000;
 const NOTE_LIMIT = 500;
+const WITHOUT_MODS = "모드 빼고 다시 시작";
 
 export interface Chrome {
   minimize(): void;
@@ -222,6 +223,7 @@ export function errorScreen(chrome: Chrome, content: ErrorContent): HTMLElement 
 
 export interface CrashActions {
   openLogs(): void;
+  disablePlayerMods(): Promise<void>;
   openReport(): void;
   openDriverPage(): void;
   copy(): Promise<void>;
@@ -242,9 +244,20 @@ function driverGuide(driver: GpuDriver | null): string | null {
   return driver === "UNKNOWN" ? "그래픽 카드 제조사 사이트에서 드라이버를 업데이트해 주세요." : "그래픽 드라이버를 최신으로 업데이트해 주세요.";
 }
 
+function crashGuide(crash: Crash): string | null {
+  return driverGuide(crash.driver) ?? (crash.playerMods.length > 0 ? "직접 넣은 모드 때문에 꺼졌을 수 있어요." : null);
+}
+
 function crashHeight(crash: Crash): number | undefined {
-  if (crash.report) return crash.driver ? CRASH_REPORT_DRIVER_HEIGHT : CRASH_REPORT_HEIGHT;
-  return crash.driver ? CRASH_DRIVER_HEIGHT : undefined;
+  const rows = (crash.report ? 1 : 0) + (crash.playerMods.length > 0 ? 1 : 0);
+  const height = CRASH_HEIGHT + rows * CRASH_ROW_HEIGHT + (crashGuide(crash) === null ? 0 : CRASH_GUIDE_HEIGHT);
+  return height === CRASH_HEIGHT ? undefined : height;
+}
+
+function modsRow(mods: string[]): HTMLElement | null {
+  if (mods.length === 0) return null;
+  const names = mods.map((name) => name.replace(/\.jar$/, "")).join(", ");
+  return infoRow("모드", h("span", { class: "row-name clip", title: names }, names), h("span", { class: "caption count" }, `${mods.length}개`));
 }
 
 export function crashScreen(chrome: Chrome, crash: Crash, on: CrashActions): HTMLElement {
@@ -252,9 +265,15 @@ export function crashScreen(chrome: Chrome, crash: Crash, on: CrashActions): HTM
     crash.code === null
       ? [h("span", { class: "row-name" }, "알 수 없음")]
       : [h("span", { class: "row-name" }, String(crash.code)), crash.hex && h("span", { class: "caption" }, crash.hex)];
-  const guideText = driverGuide(crash.driver);
+  const guideText = crashGuide(crash);
   const guide = guideText === null ? null : h("p", { class: "body" }, guideText);
-  const rows = h("div", { class: "rows" }, infoRow("코드", ...code), crash.report && infoRow("보고서", h("span", { class: "row-name" }, crash.report)));
+  const rows = h(
+    "div",
+    { class: "rows" },
+    infoRow("코드", ...code),
+    crash.report && infoRow("보고서", h("span", { class: "row-name" }, crash.report)),
+    modsRow(crash.playerMods),
+  );
   const copy = pill("정보 복사", "secondary small", () => {
     void on.copy().then(
       () => feedback("복사했어요"),
@@ -282,7 +301,28 @@ export function crashScreen(chrome: Chrome, crash: Crash, on: CrashActions): HTM
   const vendor = crash.driver && crash.driver !== "UNKNOWN" ? DRIVER_VENDORS[crash.driver] : null;
   // 버튼 넷은 창 폭을 넘는다. 닫기는 머리말의 닫기 단추가 대신한다
   const driverPage = vendor && pill(`${vendor} 드라이버`, "secondary", on.openDriverPage, icon(Icons.external, 15, 2.4));
-  const idle = [report, driverPage || pill("닫기", "secondary", on.close), pill("다시 시작", "primary", on.restart)];
+  const hasPlayerMods = crash.playerMods.length > 0;
+  const withoutMods = hasPlayerMods ? pill(WITHOUT_MODS, "primary", () => void disableMods()) : null;
+  const restart = pill("다시 시작", hasPlayerMods ? "secondary" : "primary", on.restart);
+  // 직접 넣은 모드가 있으면 닫기 대신 그대로 다시 시작을 두어, 모드를 빼지 않고 켜는 길도 남긴다
+  const idle = withoutMods ? [report, driverPage || restart, withoutMods] : [report, driverPage || pill("닫기", "secondary", on.close), restart];
+
+  const disableMods = async () => {
+    const enabled = idle.filter((button) => !button.disabled);
+    for (const button of enabled) button.disabled = true;
+    withoutMods!.replaceChildren(icon(Icons.spinner, 15, 2.4, "spinner"), "옮기는 중");
+    try {
+      await on.disablePlayerMods();
+      on.restart();
+    } catch (error) {
+      if (guide) {
+        guide.textContent = typeof error === "string" ? error : "모드를 옮기지 못했어요.";
+        guide.classList.add("failure");
+      }
+      for (const button of enabled) button.disabled = false;
+      withoutMods!.replaceChildren(WITHOUT_MODS);
+    }
+  };
 
   const idleHeight = crashHeight(crash)?.toString();
   const composing = (open: boolean) => {

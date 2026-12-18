@@ -519,6 +519,17 @@ button:focus-visible {
   font-weight: 600;
 }
 
+.row-name.clip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row .count {
+  flex-shrink: 0;
+}
+
 .text-actions {
   display: flex;
   gap: 8px;
