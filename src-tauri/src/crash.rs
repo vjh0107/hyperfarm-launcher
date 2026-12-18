@@ -13,6 +13,9 @@ use regex_lite::Regex;
 use serde::{Serialize, Serializer};
 use sysinfo::System;
 
+use crate::install::GameLayout;
+use crate::install::player_mods::player_mods;
+
 pub use driver::GpuDriver;
 pub use reporting::{CrashReporter, LaunchContext};
 pub use support::{
@@ -35,6 +38,19 @@ const SHUTDOWN_WATCHDOG: &str = "Client shutdown from";
 const THREAD_DUMP: &str = "-- Thread Dump --";
 const DESTROY_JAVA_VM: &str = "DestroyJavaVM";
 const NON_DAEMON_THREADS: &str = "Non-daemon threads: ";
+const CAUSED_BY: &str = "Caused by: ";
+const PLAYER_MODS: &str = "Player mods: ";
+// 첫 프레임은 예외를 던진 게임이나 모드의 코드를 가리켜야 한다. JDK·loader·Mixin 안의 프레임은 어느 크래시에나 같아 건너뛴다
+const LIBRARY_FRAMES: [&str; 8] = [
+    "java.",
+    "javax.",
+    "jdk.",
+    "sun.",
+    "com.sun.",
+    "net.fabricmc.loader.",
+    "org.spongepowered.",
+    "com.llamalad7.mixinextras.",
+];
 // event 가 요약 줄을 FIELD_LIMIT 에서 자른다. 끝에 붙는 남은 스레드 수와 scrub 이 이름을 <player> 로 늘리는 몫이 들어갈 자리를 남긴다
 const THREADS_LIMIT: usize = reporting::FIELD_LIMIT / 2;
 // 게임 로그는 몇 시간을 돌면 수십 MB 가 된다. 찾는 오류는 프로세스가 끝나기 직전에 쓴 것이라 끝만 읽는다
@@ -100,6 +116,8 @@ impl Report {
 pub struct Crash {
     code: Option<i32>,
     report: Option<Report>,
+    mods: PathBuf,
+    player_mods: Vec<String>,
     // 보내지 못해도 이 크래시를 가리키는 id 다. 나중에 플레이어가 보고하면 같은 id 로 Bugsink 의 이벤트에 닿는다
     event_id: String,
 }
@@ -114,16 +132,21 @@ impl Crash {
         let report = find_report(game_directory, started)
             .map(Report::with_driver)
             .or_else(|| find_loader_error(game_log, started));
+        let mods = GameLayout::new(game_directory.to_path_buf()).mods();
+        let player_mods = player_mods(&mods);
         log::warn!(
-            "The game crashed with code {}; report: {}",
+            "The game crashed with code {}; report: {}; player mods: {}",
             describe_code(code, cfg!(windows)),
             report
                 .as_ref()
-                .map_or_else(|| "none".into(), |report| report.path.display().to_string())
+                .map_or_else(|| "none".into(), |report| report.path.display().to_string()),
+            player_mods.len()
         );
         Self {
             code,
             report,
+            mods,
+            player_mods,
             event_id: hex::encode(rand::random::<[u8; 16]>()),
         }
     }
@@ -136,12 +159,29 @@ impl Crash {
         self.report.as_ref().and_then(|report| report.driver)
     }
 
+    pub fn mods_directory(&self) -> &Path {
+        &self.mods
+    }
+
+    pub fn player_mods(&self) -> &[String] {
+        &self.player_mods
+    }
+
+    // 지금 판과 맞지 않는 모드를 플레이어가 직접 넣어 꺼진 크래시가 가장 많다. 보고에서 그것을 가를 수 있게 이름을 싣는다
+    fn player_mods_line(&self) -> Option<String> {
+        (!self.player_mods.is_empty())
+            .then(|| format!("{PLAYER_MODS}{}", self.player_mods.join(", ")))
+    }
+
     pub fn details(&self, launcher_version: &str) -> String {
         let mut lines = vec![
             format!("런처: {launcher_version}"),
             format!("OS: {}", operating_system()),
             format!("종료 코드: {}", describe_code(self.code, cfg!(windows))),
         ];
+        if !self.player_mods.is_empty() {
+            lines.push(format!("직접 넣은 모드: {}", self.player_mods.join(", ")));
+        }
         if let Some(report) = &self.report {
             lines.push(format!("보고서: {}", report.file_name()));
             let summary = report.summary();
@@ -157,17 +197,20 @@ impl Crash {
 impl Serialize for Crash {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         #[derive(Serialize)]
-        struct View {
+        #[serde(rename_all = "camelCase")]
+        struct View<'a> {
             code: Option<i32>,
             hex: Option<String>,
             report: Option<String>,
             driver: Option<GpuDriver>,
+            player_mods: &'a [String],
         }
         View {
             code: self.code,
             hex: self.code.filter(|_| cfg!(windows)).map(hex),
             report: self.report.as_ref().map(Report::file_name),
             driver: self.driver(),
+            player_mods: &self.player_mods,
         }
         .serialize(serializer)
     }
@@ -267,6 +310,16 @@ fn minecraft_summary(text: &str) -> Vec<String> {
         return Vec::new();
     };
     let exception = lines.find(|line| !line.is_empty());
+    let stack = minecraft_stack(text);
+    let culprit = stack.as_deref().and_then(|stack| {
+        let innermost = stack
+            .iter()
+            .rev()
+            .find_map(|line| line.strip_prefix(CAUSED_BY))
+            .or_else(|| stack.first().copied())?;
+        fabric::culprit(innermost, &stack.join("\n"))
+    });
+    let frame = stack.as_deref().and_then(first_game_frame);
     let threads = description
         .strip_prefix("Description: ")
         .is_some_and(|description| description.starts_with(SHUTDOWN_WATCHDOG))
@@ -275,8 +328,45 @@ fn minecraft_summary(text: &str) -> Vec<String> {
     std::iter::once(description)
         .chain(exception)
         .map(str::to_string)
+        .chain(culprit.map(|id| format!("mod: {id}")))
+        .chain(frame.map(|frame| format!("First frame: {frame}")))
         .chain(threads)
         .collect()
+}
+
+// 설명 다음의 예외 줄부터 빈 줄 앞까지가 Minecraft 가 쓴 스택이다. 들여쓰기는 남긴다. culprit 이 그것으로 원인 줄과 프레임을 가른다
+fn minecraft_stack(text: &str) -> Option<Vec<&str>> {
+    let mut lines = text
+        .lines()
+        .map(str::trim_end)
+        .skip_while(|line| !line.trim_start().starts_with("Description:"))
+        .skip(1)
+        .skip_while(|line| line.is_empty());
+    let first = lines.next()?;
+    Some(
+        std::iter::once(first)
+            .chain(lines.take_while(|line| !line.is_empty()))
+            .collect(),
+    )
+}
+
+fn first_game_frame(stack: &[&str]) -> Option<String> {
+    stack
+        .iter()
+        .map(|line| line.trim())
+        .filter_map(|line| line.strip_prefix("at "))
+        .map(|frame| {
+            let frame = without_loader(frame);
+            match frame.find(')') {
+                Some(end) => frame[..=end].to_string(),
+                None => frame,
+            }
+        })
+        .find(|frame| {
+            !LIBRARY_FRAMES
+                .iter()
+                .any(|prefix| frame.starts_with(prefix))
+        })
 }
 
 struct DumpedThread<'a> {
@@ -705,9 +795,115 @@ mod tests {
             [
                 "Description: Rendering overlay",
                 "java.lang.IllegalStateException: Atlas is too big",
+                "First frame: net.minecraft.client.Foo.bar(Foo.java:1)",
             ]
         );
         assert!(summarize(ReportKind::Minecraft, "no description here").is_empty());
+    }
+
+    const MIXIN_REPORT: &str = "---- Minecraft Crash Report ----
+// Uh... Did I do that?
+
+Time: 2026-12-17 20:41:13
+Description: Initializing game
+
+java.lang.RuntimeException: Mixin transformation of net.minecraft.class_437 failed
+\tat knot//net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.getPostMixinClassByteArray(KnotClassDelegate.java:427) ~[fabric-loader-0.18.4.jar:?]
+\tat java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526) ~[?:?]
+\tat knot//net.minecraft.class_310.<init>(class_310.java:512) ~[client-intermediary.jar:?]
+\tat knot//net.minecraft.client.main.Main.main(Main.java:230) ~[client-intermediary.jar:?]
+Caused by: org.spongepowered.asm.mixin.transformer.throwables.MixinTransformerError: An unexpected critical error was encountered
+\tat knot//org.spongepowered.asm.mixin.transformer.MixinProcessor.applyMixins(MixinProcessor.java:392) ~[sponge-mixin-0.17.0.jar:?]
+\t... 4 more
+Caused by: org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException: Critical injection failure: @Inject annotation on onInit could not find any targets matching 'method_25426' in net/minecraft/class_437. [PREINJECT Applicator Phase -> mousetweaks.mixins.json:MixinScreen from mod mousetweaks -> Prepare Injections -> handler$zza000$mousetweaks$onInit -> Parse]
+\tat knot//org.spongepowered.asm.mixin.injection.struct.InjectionInfo.validateTargets(InjectionInfo.java:656) ~[sponge-mixin-0.17.0.jar:?]
+\t... 6 more
+
+
+A detailed walkthrough of the error, its code path and all known details is as follows:
+---------------------------------------------------------------------------------------
+
+-- Head --
+Thread: Render thread
+Stacktrace:
+\tat knot//net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.getPostMixinClassByteArray(KnotClassDelegate.java:427)
+
+-- System Details --
+Details:
+\tFabric Mods:
+\t\tmousetweaks: Mouse Tweaks 2.26
+\tMinecraft Version: 26.4
+";
+
+    #[test]
+    fn names_the_mod_and_the_first_game_frame_of_a_minecraft_crash() {
+        assert_eq!(
+            summarize(ReportKind::Minecraft, MIXIN_REPORT),
+            [
+                "Description: Initializing game",
+                "java.lang.RuntimeException: Mixin transformation of net.minecraft.class_437 failed",
+                "mod: mousetweaks",
+                "First frame: net.minecraft.class_310.<init>(class_310.java:512)",
+            ]
+        );
+
+        let thrown_by_a_mod = "Description: Rendering screen\n\njava.lang.NoSuchMethodError: 'net.minecraft.class_2561 net.minecraft.class_2561.method_43470(java.lang.String)'\n\tat java.base/java.util.Objects.requireNonNull(Objects.java:259) ~[?:?]\n\tat knot//com.github.quiltservertools.ledger.client.LedgerScreen.render$lambda$0(LedgerScreen.kt:42) ~[ledger-1.3.9.jar:?]\n\tat knot//net.minecraft.class_437.method_25394(class_437.java:120) ~[client-intermediary.jar:?]\n\nA detailed walkthrough of the error\n";
+        assert_eq!(
+            summarize(ReportKind::Minecraft, thrown_by_a_mod)[2..],
+            [
+                "First frame: com.github.quiltservertools.ledger.client.LedgerScreen.render$lambda$0(LedgerScreen.kt:42)"
+            ]
+        );
+
+        let thrown_in_a_cause = "Description: Ticking screen\n\njava.lang.RuntimeException: wrapped\n\tat java.base/java.util.concurrent.CompletableFuture.join(CompletableFuture.java:2117) ~[?:?]\nCaused by: java.lang.NullPointerException: zoom is null\n\tat knot//dev.isxander.zoomify.Zoomify.tick(Zoomify.kt:88) ~[zoomify-2.14.jar:?]\n";
+        assert_eq!(
+            summarize(ReportKind::Minecraft, thrown_in_a_cause)[2..],
+            ["First frame: dev.isxander.zoomify.Zoomify.tick(Zoomify.kt:88)"]
+        );
+
+        let provided_by = MIXIN_REPORT.replace(" from mod mousetweaks", "").replace(
+            "Mixin transformation of net.minecraft.class_437 failed",
+            "Could not execute entrypoint stage 'client' due to errors, provided by 'zoomify' at 'dev.isxander.zoomify.Zoomify'!",
+        );
+        assert_eq!(
+            summarize(ReportKind::Minecraft, &provided_by)[2],
+            "mod: zoomify"
+        );
+    }
+
+    #[test]
+    fn tells_the_screen_and_the_reports_which_jars_the_player_put_in_the_mods_folder() {
+        let game = tempfile::tempdir().unwrap();
+        let started = SystemTime::now() - Duration::from_secs(600);
+        let log = game.path().join("logs").join("launcher-game.log");
+        let mods = game.path().join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        std::fs::write(mods.join(".hyperfarm-installed.json"), r#"["sodium.jar"]"#).unwrap();
+        for jar in ["sodium.jar", "zoomify.jar", "mousetweaks.jar"] {
+            std::fs::write(mods.join(jar), "jar").unwrap();
+        }
+
+        let crash = Crash::detect(Some(1), game.path(), &log, started);
+        assert_eq!(crash.player_mods(), ["mousetweaks.jar", "zoomify.jar"]);
+        assert_eq!(crash.mods_directory(), mods);
+        assert_eq!(
+            serde_json::to_value(&crash).unwrap()["playerMods"],
+            serde_json::json!(["mousetweaks.jar", "zoomify.jar"])
+        );
+        let details = crash.details("0.1.24");
+        assert!(
+            details.contains("직접 넣은 모드: mousetweaks.jar, zoomify.jar"),
+            "{details}"
+        );
+
+        std::fs::remove_file(mods.join(".hyperfarm-installed.json")).unwrap();
+        let crash = Crash::detect(Some(1), game.path(), &log, started);
+        assert!(crash.player_mods().is_empty());
+        assert_eq!(
+            serde_json::to_value(&crash).unwrap()["playerMods"],
+            serde_json::json!([])
+        );
+        assert!(!crash.details("0.1.24").contains("직접 넣은 모드"));
     }
 
     #[test]
@@ -989,6 +1185,7 @@ Details:
             [
                 "Description: Client shutdown from post-main",
                 "java.lang.Error: Watchdog",
+                "First frame: net.minecraft.client.main.Main.main(Main.java:261)",
                 "Non-daemon threads: \"Voice connection\" RUNNABLE at dev.onvoid.webrtc.PeerConnectionFactory.dispose(Native Method); \"Resource reload\" RUNNABLE at net.minecraft.Foo$$Lambda.run(Unknown Source); \"Invoker\" RUNNABLE at java.lang.invoke.LambdaForm$MH.invoke(LambdaForm$MH); \"pool-4-thread-1\" TIMED_WAITING at jdk.internal.misc.Unsafe.park(Native Method)",
             ]
         );
@@ -1015,7 +1212,7 @@ Details:
                 "\"pool-4-thread-1\" daemon prio",
             );
         assert_eq!(
-            summarize(ReportKind::Minecraft, &only_daemons)[2],
+            summarize(ReportKind::Minecraft, &only_daemons)[3],
             "Non-daemon threads: none"
         );
 
@@ -1023,7 +1220,7 @@ Details:
             "Description: Client shutdown from post-main",
             "Description: Watching Server",
         );
-        assert_eq!(summarize(ReportKind::Minecraft, &server).len(), 2);
+        assert_eq!(summarize(ReportKind::Minecraft, &server).len(), 3);
     }
 
     #[test]

@@ -22,7 +22,7 @@ use crate::install::options::{self, WorkArea};
 use crate::install::rules::{Platform, WINDOWS_JAVA};
 use crate::install::server_pack::ServerPack;
 use crate::install::{
-    DownloadPlan, GameInstaller, GameLayout, InstallListener, Installation, pack,
+    self, DownloadPlan, GameInstaller, GameLayout, InstallListener, Installation, pack,
 };
 use crate::launch::{self, GameProcess, LaunchOptions};
 use crate::presence;
@@ -295,7 +295,7 @@ impl LaunchFlow {
                 if let Some(crash) = &error.crash {
                     self.report_crash(crash);
                 }
-                self.crash.lock().unwrap().clone_from(&error.crash);
+                *self.crash.lock().unwrap() = error.crash.as_deref().cloned();
                 LaunchEvent::Failed { error }
             }
         };
@@ -363,6 +363,21 @@ impl LaunchFlow {
             )
         })
         .await
+    }
+
+    // 화면은 무엇을 옮길지 넘기지 않는다. 크래시를 판정할 때 본 그 폴더의 목록만 옮기므로 창이 다른 파일을 옮기게 할 수 없다
+    pub async fn disable_player_mods(&self) -> Result<usize, String> {
+        let Some(crash) = self.crash() else {
+            return Err("옮길 모드가 없어요.".into());
+        };
+        let Some(_held) = self.busy.hold() else {
+            log::info!("The launcher is busy; not moving the player's mods");
+            return Err("잠시 뒤에 다시 시도해 주세요.".into());
+        };
+        install::player_mods::disable_player_mods(crash.mods_directory(), crash.player_mods())
+            .await
+            .map(|moved| moved.len())
+            .map_err(|_| "모드를 옮기지 못했어요. 게임 폴더의 mods 에서 직접 빼 주세요.".into())
     }
 
     pub fn is_sending_crash_reports(&self) -> bool {

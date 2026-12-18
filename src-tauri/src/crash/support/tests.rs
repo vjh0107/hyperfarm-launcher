@@ -327,3 +327,39 @@ fn cuts_long_fields_where_the_server_counts_utf16_units() {
     assert_eq!(report.note.unwrap().chars().count(), NOTE_LIMIT);
     assert_eq!(CrashReport::new(&crash, "26.3", Some("  \n")).note, None);
 }
+
+#[test]
+fn keeps_the_mod_lines_when_a_long_exception_would_fill_the_summary() {
+    let game = tempfile::tempdir().unwrap();
+    let started = SystemTime::now() - Duration::from_secs(60);
+    let mods = game.path().join("mods");
+    std::fs::create_dir_all(&mods).unwrap();
+    std::fs::write(mods.join(".hyperfarm-installed.json"), r#"["sodium.jar"]"#).unwrap();
+    std::fs::write(mods.join("zoomify.jar"), "jar").unwrap();
+    let reports = game.path().join("crash-reports");
+    std::fs::create_dir_all(&reports).unwrap();
+    std::fs::write(
+        reports.join("crash-client.txt"),
+        format!(
+            "Description: Initializing game\n\njava.lang.RuntimeException: {}\n\tat knot//net.minecraft.class_310.<init>(class_310.java:512)\nCaused by: java.lang.IllegalStateException: broken from mod zoomify\n",
+            "x".repeat(2 * SUMMARY_LIMIT)
+        ),
+    )
+    .unwrap();
+
+    let crash = Crash::detect(Some(1), game.path(), &game.path().join("game.log"), started);
+    let summary = CrashReport::new(&crash, "26.4", None).summary;
+
+    assert!(summary.encode_utf16().count() <= SUMMARY_LIMIT, "{summary}");
+    let lines: Vec<&str> = summary.lines().collect();
+    assert_eq!(lines[0], "보고서: crash-client.txt");
+    assert_eq!(lines[1], "Player mods: zoomify.jar");
+    assert_eq!(lines[3].encode_utf16().count(), SUMMARY_LINE_LIMIT);
+    assert_eq!(
+        lines[4..],
+        [
+            "mod: zoomify",
+            "First frame: net.minecraft.class_310.<init>(class_310.java:512)"
+        ]
+    );
+}

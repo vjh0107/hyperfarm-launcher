@@ -168,13 +168,15 @@ struct Machine {
 // 요약 줄에 섞여 든 홈 경로·이름·UUID·IP 를 지운다. 보고서 전문은 실행 명령줄(액세스 토큰)과 환경 변수를 담아 싣지 않는다
 fn event(crash: &Crash, context: &LaunchContext, machine: &Machine, now: SystemTime) -> Value {
     let text = crash.report.as_ref().and_then(super::Report::read);
+    let clean = |line: &str| limit(&scrub(line, &context.player, machine), FIELD_LIMIT);
     let summary: Vec<String> = match (&crash.report, &text) {
         (Some(report), Some(text)) => summarize(report.kind, text),
         _ => Vec::new(),
     }
     .iter()
-    .map(|line| limit(&scrub(line, &context.player, machine), FIELD_LIMIT))
+    .map(|line| clean(line))
     .collect();
+    let player_mods = crash.player_mods_line().map(|line| clean(&line));
     let exit_code = exit_code(crash.code, machine.windows);
     let fingerprint = match (&crash.report, &text) {
         (Some(report), Some(text)) => fingerprint(report.kind, text),
@@ -192,6 +194,11 @@ fn event(crash: &Crash, context: &LaunchContext, machine: &Machine, now: SystemT
     } else {
         summary.join("\n")
     };
+    let message = match &player_mods {
+        Some(player_mods) => format!("{message}\n{player_mods}"),
+        None => message,
+    };
+    let summary: Vec<String> = summary.into_iter().chain(player_mods).collect();
     let report_kind = match crash.report.as_ref().map(|report| report.kind) {
         Some(ReportKind::Minecraft) => "crash-report",
         Some(ReportKind::Jvm) => "hs_err",
@@ -228,6 +235,7 @@ fn event(crash: &Crash, context: &LaunchContext, machine: &Machine, now: SystemT
     tag("heap_mb", Some(context.heap_megabytes.to_string()));
     tag("exit_code", Some(exit_code.clone()));
     tag("report", Some(report_kind.into()));
+    tag("player_mods", Some(crash.player_mods.len().to_string()));
 
     json!({
         "event_id": crash.event_id,

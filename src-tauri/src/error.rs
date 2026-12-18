@@ -36,7 +36,7 @@ pub struct LauncherError {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disk: Option<DiskSpace>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub crash: Option<Crash>,
+    pub crash: Option<Box<Crash>>,
 }
 
 impl LauncherError {
@@ -51,7 +51,7 @@ impl LauncherError {
 
     pub fn crashed(crash: Crash) -> Self {
         Self {
-            crash: Some(crash),
+            crash: Some(Box::new(crash)),
             ..Self::new(Problem::GameExited, "게임이 시작하자마자 꺼졌어요.")
         }
     }

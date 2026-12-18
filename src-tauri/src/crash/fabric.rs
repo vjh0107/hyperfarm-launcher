@@ -91,7 +91,7 @@ fn named_mods(message: &[&str]) -> Vec<String> {
 
 // Mixin 은 실패한 mixin 의 모드를 from mod 로 적고, loader 는 그 mixin 이 걸린 entrypoint 의 모드를 provided by 로 적는다.
 // 예에서는 sodium 의 preLaunch 가 qa 모드의 mixin 때문에 실패하므로, 탓할 모드는 from mod 쪽이다
-fn culprit(innermost: &str, throwable: &str) -> Option<String> {
+pub(super) fn culprit(innermost: &str, throwable: &str) -> Option<String> {
     let from_mod = Regex::new(r"from mod ([a-z][a-z0-9_-]*)").expect("the mod pattern is valid");
     let provided_by =
         Regex::new(r"provided by '([a-z][a-z0-9_-]*)'").expect("the mod pattern is valid");
