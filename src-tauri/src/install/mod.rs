@@ -3,6 +3,7 @@ pub mod download;
 mod game_app;
 pub mod library;
 pub mod metadata;
+pub mod mod_config;
 pub mod options;
 pub mod pack;
 pub mod rules;
@@ -77,6 +78,10 @@ impl GameLayout {
 
     pub fn options(&self) -> PathBuf {
         self.root.join("options.txt")
+    }
+
+    pub fn immediatelyfast_config(&self) -> PathBuf {
+        self.root.join("config").join("immediatelyfast.json")
     }
 }
 

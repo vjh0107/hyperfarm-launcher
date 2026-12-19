@@ -32,6 +32,11 @@
   바꾼다. 26.3 의 `default` 는 OpenGL 을 먼저 고르는데, AMD 의 OpenGL 드라이버(`atio6axx.dll`)는 서버 팩으로 텍스처
   아틀라스를 만든 직후 0xC0000005(종료 코드 -1073741819)로 게임을 죽인다(RX 6600·6800, 2026-11-20 문의). Iris 쉐이더는
   Vulkan 에서 꺼진다. 플레이어가 고른 `opengl`·`vulkan` 은 건드리지 않는다.
+- 같은 때에 `config/immediatelyfast.json` 의 `font_atlas_resizing` 을 `false` 로 적는다(파일이 없으면 그 칸 하나만 둔다).
+  ImmediatelyFast 는 이것이 켜져 있으면 글꼴 텍스처를 글꼴마다 256 에서 `font_atlas_size`(기본 1024)로 키우는데, 서버 팩의
+  글꼴이 1,700개를 넘어 그만큼이 GPU 메모리를 잡는다. 26.4 의 `default` 는 Vulkan 을 먼저 고르므로 내장 그래픽에서
+  `VK_ERROR_OUT_OF_DEVICE_MEMORY` 로 "글꼴을 불러오고 있어요 100%" 에 멈췄다(2026-12-17 문의). 끄면 바닐라 크기로 돌아갈 뿐
+  화면은 같으므로 플레이어가 켠 값도 끈다.
 
 ## 받기
 

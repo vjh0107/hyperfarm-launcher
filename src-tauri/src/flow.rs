@@ -18,6 +18,7 @@ use crate::crash::{
 use crate::error::{LauncherError, Problem};
 use crate::http::Http;
 use crate::install::download::Progress;
+use crate::install::mod_config;
 use crate::install::options::{self, WorkArea};
 use crate::install::rules::{Platform, WINDOWS_JAVA};
 use crate::install::server_pack::ServerPack;
@@ -544,6 +545,7 @@ impl LaunchFlow {
             options::prefers_vulkan(display_adapters.as_deref()),
         )
         .await;
+        mod_config::prepare_immediatelyfast(&layout.immediatelyfast_config()).await;
         let memory_megabytes = self.settings.load().memory_megabytes;
         self.crash_reports.launching(LaunchContext {
             dsn: crash_report_dsn,
