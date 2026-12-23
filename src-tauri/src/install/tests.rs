@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use super::pack::PackFile;
 use super::*;
 
@@ -237,19 +239,171 @@ fn drops_only_heap_size_from_default_user_arguments() {
     assert_eq!(without_heap_size(argument).values, ["-XX:+UseG1GC"]);
 }
 
+struct Silent;
+
+impl InstallListener for Silent {
+    fn downloading(&self, _: DownloadPlan) {}
+    fn progress(&self) -> Progress {
+        std::sync::Arc::new(|_, _, _| {})
+    }
+}
+
+// HEAD 는 heads 를, GET 은 bodies 를 차례로 내주고 마지막 것을 되풀이한다. 엣지처럼 한 번 내준 GET 주소에는 같은 것을 계속 준다
+struct PackEdge {
+    heads: Vec<Option<&'static str>>,
+    bodies: Vec<&'static str>,
+}
+
+impl PackEdge {
+    async fn serve(self) -> wiremock::MockServer {
+        let server = wiremock::MockServer::start().await;
+        let nth = |count: usize, len: usize| count.min(len - 1);
+        let answer = |pack: &str| {
+            wiremock::ResponseTemplate::new(200)
+                .insert_header("ETag", format!("\"{pack}\""))
+                .set_body_string(pack)
+        };
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        let held = std::sync::Mutex::new(HashMap::<String, &'static str>::new());
+        wiremock::Mock::given(wiremock::matchers::any())
+            .respond_with(move |request: &wiremock::Request| {
+                if request.method.as_str() == "HEAD" {
+                    let count = asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    return match self.heads[nth(count, self.heads.len())] {
+                        Some(pack) => answer(pack),
+                        None => wiremock::ResponseTemplate::new(503),
+                    };
+                }
+                let mut held = held.lock().unwrap();
+                let next = self.bodies[nth(held.len(), self.bodies.len())];
+                answer(held.entry(request.url.to_string()).or_insert(next))
+            })
+            .mount(&server)
+            .await;
+        server
+    }
+}
+
+async fn launch_with_old_pack(server: &wiremock::MockServer) -> (tempfile::TempDir, ServerPack) {
+    let game = tempfile::tempdir().unwrap();
+    let downloads = game.path().join("downloads");
+    std::fs::create_dir(&downloads).unwrap();
+    std::fs::write(
+        downloads.join("hyperfarm-server-pack.json"),
+        r#"{"url": "old", "version": "old", "sha1": "old"}"#,
+    )
+    .unwrap();
+    let pack = ServerPack::new(&format!("{}/pack.zip", server.uri()), game.path());
+    GameInstaller::new(
+        Http::new(),
+        GameLayout::new(game.path().to_path_buf()),
+        Platform::current(),
+    )
+    .fetch_files(vec![], Some(&pack), true, &Silent)
+    .await
+    .unwrap();
+    (game, pack)
+}
+
+fn kept_pack(game: &tempfile::TempDir) -> Option<String> {
+    let downloads = game.path().join("downloads");
+    let record = std::fs::read(downloads.join("hyperfarm-server-pack.json")).ok()?;
+    let record: serde_json::Value = serde_json::from_slice(&record).unwrap();
+    let sha1 = record["sha1"].as_str().unwrap();
+    std::fs::read_dir(downloads)
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join(sha1))
+        .find(|file| file.is_file())
+        .map(|file| std::fs::read_to_string(file).unwrap())
+}
+
+async fn pack_downloads(server: &wiremock::MockServer) -> Vec<String> {
+    server
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|request| request.method.as_str() == "GET")
+        .map(|request| request.url.to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn asks_a_new_address_when_the_edge_holds_a_pack_of_another_size() {
+    let server = PackEdge {
+        heads: vec![Some("stored pack")],
+        bodies: vec!["another pod's pack", "stored pack"],
+    }
+    .serve()
+    .await;
+
+    let (game, _) = launch_with_old_pack(&server).await;
+
+    assert_eq!(kept_pack(&game).as_deref(), Some("stored pack"));
+    assert_eq!(pack_downloads(&server).await.len(), 2);
+}
+
+#[tokio::test]
+async fn follows_a_pack_overwritten_with_one_of_the_same_size() {
+    let server = PackEdge {
+        heads: vec![Some("pack a"), Some("pack b")],
+        bodies: vec!["pack b"],
+    }
+    .serve()
+    .await;
+
+    let (game, pack) = launch_with_old_pack(&server).await;
+
+    assert_eq!(kept_pack(&game).as_deref(), Some("pack b"));
+    assert_eq!(pack_downloads(&server).await.len(), 2);
+    assert!(pack.prepare(&reqwest::Client::new()).await.is_none());
+}
+
+#[tokio::test]
+async fn stops_following_a_pack_that_keeps_changing_and_forgets_the_old_one() {
+    let server = PackEdge {
+        heads: vec![Some("stored pack")],
+        bodies: vec!["another pod's pack"],
+    }
+    .serve()
+    .await;
+
+    let (game, _) = launch_with_old_pack(&server).await;
+
+    assert_eq!(kept_pack(&game), None);
+    assert!(
+        !game
+            .path()
+            .join("downloads/hyperfarm-server-pack.json")
+            .exists()
+    );
+    let mut addresses = pack_downloads(&server).await;
+    assert_eq!(addresses.len(), 3);
+    addresses.sort();
+    addresses.dedup();
+    assert_eq!(addresses.len(), 3);
+}
+
+#[tokio::test]
+async fn leaves_the_pack_to_the_server_when_it_cannot_ask_again() {
+    let server = PackEdge {
+        heads: vec![Some("stored pack"), None],
+        bodies: vec!["another pod's pack", "stored pack"],
+    }
+    .serve()
+    .await;
+
+    let (game, _) = launch_with_old_pack(&server).await;
+
+    assert_eq!(kept_pack(&game), None);
+    assert_eq!(pack_downloads(&server).await.len(), 1);
+}
+
 #[tokio::test]
 #[ignore = "HYPERFARM_TEST_LIVE_HOME 에 실제 게임을 받아 창이 뜨는지 본다"]
 async fn installs_and_opens_the_game_window() {
     use crate::auth::MinecraftSession;
     use crate::launch::{self, LaunchOptions};
-
-    struct Silent;
-    impl InstallListener for Silent {
-        fn downloading(&self, _: DownloadPlan) {}
-        fn progress(&self) -> Progress {
-            std::sync::Arc::new(|_, _, _| {})
-        }
-    }
 
     let home =
         PathBuf::from(std::env::var("HYPERFARM_TEST_LIVE_HOME").expect("HYPERFARM_TEST_LIVE_HOME"));

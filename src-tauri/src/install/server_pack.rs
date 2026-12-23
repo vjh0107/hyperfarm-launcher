@@ -1,16 +1,20 @@
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use md5::Md5;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use tokio::io::AsyncReadExt;
 
-use super::download::{DownloadTask, io_error, move_into_place};
+use super::download::{DownloadTask, Downloader, Progress, etag, io_error, move_into_place};
 use super::with_query;
 use crate::error::LauncherError;
 
 const STAGING: &str = "hyperfarm-server-pack.zip";
 const RECORD: &str = "hyperfarm-server-pack.json";
+// 게임서버가 차례로 뜨는 몇 분 동안은 팩이 계속 덮일 수 있다. 그동안 실행을 붙들지 않게 두 번만 더 묻고, 그래도 어긋나면
+// 접속할 때 서버가 보내는 것을 받는다
+const REFETCH_WAITS: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(4)];
 
 // 서버가 접속 때 보내는 리소스팩을 클라이언트의 내려받기 캐시에 미리 둔다. 클라이언트는 downloads/<팩 UUID>/<SHA-1> 에
 // 해시가 맞는 파일이 있으면 받지 않고, CraftEngine 은 팩 UUID 를 SHA-1 16진 문자열의 UUID.nameUUIDFromBytes 로 정한다
@@ -22,6 +26,12 @@ pub struct ServerPack {
 pub struct PendingServerPack {
     pub task: DownloadTask,
     version: String,
+}
+
+struct Published {
+    version: String,
+    size: Option<u64>,
+    etag: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -40,7 +50,54 @@ impl ServerPack {
     }
 
     pub async fn prepare(&self, client: &reqwest::Client) -> Option<PendingServerPack> {
-        let probe = with_query(&self.url, &format!("{:x}", rand::random::<u64>()));
+        let published = self.published(client).await?;
+        if self.current(&published.version).await {
+            return None;
+        }
+        self.forget().await;
+        // 게임서버는 팩을 한 경로에 덮어쓰고 플레이어에게는 서명 쿼리가 붙은 주소를 준다. 쿼리 없는 주소는 Cloudflare 가
+        // 엣지에 담아 두어 덮어쓴 뒤에도 옛 팩을 내주므로(2026-11-20 운영), 판마다 다른 쿼리를 붙여 받는다
+        let query = hex::encode(&Sha1::digest(published.version.as_bytes())[..8]);
+        Some(self.pending(published, &query).await)
+    }
+
+    // 받은 팩이 HEAD 로 읽은 것과 어긋났을 때 HEAD 부터 다시 한다. 엣지는 어긋난 팩을 그 판의 주소에 담아 두므로
+    // (2026-12-17 운영) 판이 그대로여도 처음 쓰는 쿼리로 받는다
+    pub async fn refetch(
+        &self,
+        client: &reqwest::Client,
+        downloader: &Downloader,
+        progress: Progress,
+    ) -> Option<PendingServerPack> {
+        for wait in REFETCH_WAITS {
+            tokio::time::sleep(wait).await;
+            let published = self.published(client).await?;
+            let pending = self.pending(published, &unused_query()).await;
+            let fetched = downloader
+                .fetch_all(
+                    std::slice::from_ref(&pending.task),
+                    &self.downloads,
+                    progress.clone(),
+                )
+                .await;
+            match fetched {
+                Ok(outdated) if outdated.is_empty() => return Some(pending),
+                Ok(_) => {}
+                Err(error) => {
+                    log::warn!(
+                        "Could not fetch the server resource pack again: {}",
+                        error.message
+                    );
+                    return None;
+                }
+            }
+        }
+        log::warn!("The server resource pack kept changing; leaving it to the server");
+        None
+    }
+
+    async fn published(&self, client: &reqwest::Client) -> Option<Published> {
+        let probe = with_query(&self.url, &unused_query());
         let response = match client.head(probe).send().await {
             Ok(response) if response.status().is_success() => response,
             Ok(response) => {
@@ -64,30 +121,31 @@ impl ServerPack {
         };
         // HEAD 응답은 본문이 없어 content_length() 가 0 을 줄 때가 있다
         let size = header(reqwest::header::CONTENT_LENGTH).parse::<u64>().ok();
-        let etag = header(reqwest::header::ETAG);
+        let etag_header = header(reqwest::header::ETAG);
         // 게임서버 파드마다 같은 팩을 다시 올려 Last-Modified 는 바뀌어도 ETag 는 그대로다. ETag 가 있으면 그것만 본다
-        let changed_at = if etag.is_empty() {
+        let changed_at = if etag_header.is_empty() {
             header(reqwest::header::LAST_MODIFIED)
         } else {
             String::new()
         };
-        let version = format!("{etag}|{changed_at}|{}", size.unwrap_or_default());
-        if self.current(&version).await {
-            return None;
-        }
-        self.forget().await;
+        let version = format!("{etag_header}|{changed_at}|{}", size.unwrap_or_default());
+        Some(Published {
+            version,
+            size,
+            etag: etag(&response),
+        })
+    }
+
+    async fn pending(&self, published: Published, query: &str) -> PendingServerPack {
         let staging = self.downloads.join(STAGING);
         let _ = tokio::fs::remove_file(&staging).await;
-        // 게임서버는 팩을 한 경로에 덮어쓰고 플레이어에게는 서명 쿼리가 붙은 주소를 준다. 쿼리 없는 주소는 Cloudflare 가
-        // 엣지에 담아 두어 덮어쓴 뒤에도 옛 팩을 내주므로(2026-11-20 운영), 판마다 다른 쿼리를 붙여 받는다
-        let fetch = with_query(
-            &self.url,
-            &hex::encode(&Sha1::digest(version.as_bytes())[..8]),
-        );
-        Some(PendingServerPack {
-            task: DownloadTask::new(&fetch, staging, size, None).optional(),
-            version,
-        })
+        let address = with_query(&self.url, query);
+        PendingServerPack {
+            task: DownloadTask::new(&address, staging, published.size, None)
+                .optional()
+                .overwritable(published.etag),
+            version: published.version,
+        }
     }
 
     pub async fn finish(&self, pending: PendingServerPack) -> Result<(), LauncherError> {
@@ -151,6 +209,10 @@ impl ServerPack {
     }
 }
 
+fn unused_query() -> String {
+    format!("{:x}", rand::random::<u64>())
+}
+
 fn cached_path(downloads: &Path, sha1: &str) -> PathBuf {
     downloads.join(pack_uuid(sha1)).join(sha1)
 }
@@ -212,7 +274,6 @@ mod tests {
 
     #[tokio::test]
     async fn fetches_past_an_edge_that_still_holds_the_old_pack() {
-        use super::super::download::Downloader;
         use wiremock::matchers::query_param_is_missing;
 
         let server = MockServer::start().await;
