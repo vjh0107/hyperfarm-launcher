@@ -1,18 +1,18 @@
 {
-  "minecraftVersion": "26.4",
+  "minecraftVersion": "26.4.1",
   "fabricLoaderVersion": "0.20.1",
   "server": "hyperf.kr",
   "serverResourcePackUrl": "https://pack-prod.hyperf.kr/resource_pack.zip",
   "crashReportDsn": "https://e283d3150aef4a3a849539faaf1c21ef@crash.hyperf.kr/1",
   "mods": [
-    {"slug": "fabric-api", "version": "0.169.4+26.4"},
+    {"slug": "fabric-api", "version": "0.170.1+26.4.1"},
     {"slug": "sodium"},
     {"slug": "iris"},
     {"slug": "lithium"},
     {"slug": "ferrite-core"},
     {"slug": "immediatelyfast"},
     {"slug": "entityculling"},
-    {"id": "hyperfarm", "url": "https://pack.hyperf.kr/mods/hyperfarm-0.1.22.jar"}
+    {"id": "hyperfarm", "url": "https://pack.hyperf.kr/mods/hyperfarm-0.1.25.jar"}
   ],
   "shaderpacks": [
     {"slug": "bsl-shaders", "version": "10.1.9"},

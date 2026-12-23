@@ -91,8 +91,8 @@ python3 pack/resolve.py
 
 Iris 와 Sodium 은 Modrinth 의 정식판이다. 26.3 에서는 쉐이더를 켰을 때 TTF 글자가 깨지는 것을 고친 판
 ([IrisShaders/Iris#3442](https://github.com/IrisShaders/Iris/pull/3442) 를 얹은 빌드)을 우리가 올려 실었지만 26.4 에서 정식판으로
-돌아갔다. Sodium 은 판을 적지 않아도 Iris 가 판까지 지정해 요구하는 것으로 풀린다. Fabric API 는 같은 판 번호에 26.4.1 판이
-함께 걸려 최신으로 풀면 그쪽이 오므로 모드를 빌드한 판으로 고정한다.
+돌아갔다. Sodium 은 판을 적지 않아도 Iris 가 판까지 지정해 요구하는 것으로 풀린다. Fabric API 는 판을 적지 않으면
+하이퍼팜 모드를 빌드한 뒤에 나온 판이 풀리므로 모드를 빌드한 판으로 고정한다.
 
 `serverResourcePackUrl` 은 운영 게임서버가 접속 때 보내는 리소스팩의 공개 주소다. launcher 는 실행할 때마다 그 주소의
 ETag(없으면 Last-Modified)와 크기를 보고 바뀌었으면 받아, 클라이언트가 서버 팩을 찾는 `downloads/<팩 UUID>/<SHA-1>` 에

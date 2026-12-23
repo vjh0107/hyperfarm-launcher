@@ -1,14 +1,14 @@
 {
-  "minecraftVersion": "26.4",
+  "minecraftVersion": "26.4.1",
   "fabricLoaderVersion": "0.20.1",
   "server": "hyperf.kr",
   "mods": [
     {
       "id": "fabric-api",
-      "fileName": "fabric-api-0.169.4+26.4.jar",
-      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/7GNp109z/fabric-api-0.169.4%2B26.4.jar",
-      "sha512": "2fedf0a73f9cee4470fd84c3e6b39413f0a04d84d7a490ea47670747fb026d42d58fae04dd45113ce86e4f6f22fa52bf850d999af68e4260d3df8bde6ddc7dbb",
-      "size": 1839181
+      "fileName": "fabric-api-0.170.1+26.4.1.jar",
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/PBs6hru1/fabric-api-0.170.1%2B26.4.1.jar",
+      "sha512": "376b56e67cd1fba6d07580b5fe905e7a8ae9b624aa19ea5014cee05e077c72153f50a03b6c23dc8f3f28069c86418260149201a787eb21a7aed4c07852d0f5f4",
+      "size": 1846734
     },
     {
       "id": "sodium",
@@ -19,17 +19,17 @@
     },
     {
       "id": "iris",
-      "fileName": "iris-fabric-1.12.4+mc26.4.jar",
-      "url": "https://cdn.modrinth.com/data/YL57xq9U/versions/ZPKMScvh/iris-fabric-1.12.4%2Bmc26.4.jar",
-      "sha512": "fa6d570ea23344e18ae9411fa6d15a6bd5271dead1a246ea6a65160555b399d05da444d4ee44a3f2eb1a08af4f327e38c621c57247b296deda3ed36ff7619cae",
-      "size": 3346045
+      "fileName": "iris-fabric-1.12.5+mc26.4.1.jar",
+      "url": "https://cdn.modrinth.com/data/YL57xq9U/versions/nBF8yX1c/iris-fabric-1.12.5%2Bmc26.4.1.jar",
+      "sha512": "3b5e22f800751527dc4aec523b63cee8f227de561f191b639a82fc82439a53e3a6bfc3be9388c811511076c61744489e3c9d273c5c954f4ee3c70c81d5c0e0a2",
+      "size": 3358877
     },
     {
       "id": "lithium",
-      "fileName": "lithium-fabric-0.27.0+mc26.4.jar",
-      "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/TeGISspc/lithium-fabric-0.27.0%2Bmc26.4.jar",
-      "sha512": "1d0913abd81d71841010208f813e9c641a3072ee85a28f2fedc10138ac83d4a395270b624f7157431d31f73bfe2207c367ac82aa436963a62c0e69ed40ede0d6",
-      "size": 922379
+      "fileName": "lithium-fabric-0.27.1+mc26.4.jar",
+      "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/8yeb3Imo/lithium-fabric-0.27.1%2Bmc26.4.jar",
+      "sha512": "fa48f8b2626f7186eb8764dd29e946f489e0b158696e69e1626a204b0036d1d95964f50f774ab18097ed4b71ffeafd6b9d1b1fb8ca10eaa1eec10d1ca2b2599a",
+      "size": 926695
     },
     {
       "id": "ferrite-core",
@@ -54,10 +54,10 @@
     },
     {
       "id": "hyperfarm",
-      "fileName": "hyperfarm-0.1.22.jar",
-      "url": "https://pack.hyperf.kr/mods/hyperfarm-0.1.22.jar",
-      "sha512": "3f995c5f61157a887848f7170a78a25bbfd05a770683d5b208a574b2506231b2f14748569d407847b7944d57d7ebee67a101e6913a5696c1bc54db09aef30a86",
-      "size": 40256693
+      "fileName": "hyperfarm-0.1.25.jar",
+      "url": "https://pack.hyperf.kr/mods/hyperfarm-0.1.25.jar",
+      "sha512": "bb7a82cbac32bce5a82df77da9b2b20c65bed38b7a18580c41fa28ee805411db576f634b324dd8e10f472bcd42c78b6000674d646059e62a43e28b9aa1e069bf",
+      "size": 40558626
     }
   ],
   "shaderpacks": [
