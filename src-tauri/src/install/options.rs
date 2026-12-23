@@ -9,8 +9,8 @@ const VELLUM_HEIGHT: u32 = 452;
 // macOS(28pt)·Windows 100%(31~32px)의 제목 표시줄을 덮는 가장 작은 값이다. 모자라면 한 칸 큰 배율을 골라 최대화해도
 // Vellum 이 잘리고, 늘리면 QHD(작업 영역 높이 1392)가 3 에서 2 로 떨어진다
 const TITLE_BAR: f64 = 32.0;
-// 26.4 의 data version. 없으면 게임이 0 판 파일로 읽어 data fixer 를 처음부터 모두 돌린다
-const DATA_VERSION: u32 = 5136;
+// 26.4.1 의 data version. 없으면 게임이 0 판 파일로 읽어 data fixer 를 처음부터 모두 돌린다
+const DATA_VERSION: u32 = 5141;
 const GUI_SCALE: &str = "guiScale";
 const FORCE_UNICODE_FONT: &str = "forceUnicodeFont";
 const KEY_PREFIX: &str = "key_";

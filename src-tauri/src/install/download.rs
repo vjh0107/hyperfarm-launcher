@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::{StreamExt, TryStreamExt, stream};
@@ -76,6 +76,8 @@ pub struct DownloadTask {
     pub hash: Option<Hash>,
     pub content_addressed: bool,
     pub optional: bool,
+    pub overwritable: bool,
+    pub etag: Option<String>,
 }
 
 impl DownloadTask {
@@ -87,12 +89,22 @@ impl DownloadTask {
             hash,
             content_addressed: false,
             optional: false,
+            overwritable: false,
+            etag: None,
         }
     }
 
     // 받지 못해도 게임은 켤 수 있는 파일이다. 실패하면 남기기만 하고 나머지 설치를 멈추지 않는다
     pub fn optional(mut self) -> Self {
         self.optional = true;
+        self
+    }
+
+    // 한 주소에 덮어쓰는 파일이다. 받은 것이 미리 읽은 크기나 ETag 와 다르면 그사이 덮였거나 엣지가 다른 판을 담아 둔
+    // 것이라, 같은 주소를 되풀이하지 않고 부른 쪽에 알려 새로 묻게 한다
+    pub fn overwritable(mut self, etag: Option<String>) -> Self {
+        self.overwritable = true;
+        self.etag = etag;
         self
     }
 
@@ -105,6 +117,8 @@ impl DownloadTask {
             hash: Some(hash),
             content_addressed: true,
             optional: false,
+            overwritable: false,
+            etag: None,
         }
     }
 
@@ -122,6 +136,14 @@ impl DownloadTask {
             None => true,
             Some(hash) => file_matches(&self.target, hash).await,
         }
+    }
+
+    fn file_name(&self) -> String {
+        self.target
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default()
+            .to_string()
     }
 
     fn expected_bytes(&self) -> u64 {
@@ -171,37 +193,61 @@ impl Downloader {
             return Ok(());
         }
         let ignore: Progress = Arc::new(|_, _, _| {});
-        fetch(&self.client, task, &AtomicU64::new(0), 0, &ignore).await
+        match fetch(&self.client, task, &AtomicU64::new(0), 0, &ignore).await? {
+            Fetched::Placed => Ok(()),
+            Fetched::Outdated => Err(corrupt(&task.file_name())),
+        }
     }
 
+    // 미리 읽은 것과 달라 두지 못한 overwritable 파일의 자리를 돌려준다
     pub async fn fetch_all(
         &self,
         missing: &[DownloadTask],
         root: &Path,
         progress: Progress,
-    ) -> Result<(), LauncherError> {
+    ) -> Result<Vec<PathBuf>, LauncherError> {
         tokio::fs::create_dir_all(root)
             .await
             .map_err(io_error(root))?;
         let tasks = fitting(missing, usable_space(root))?;
         let total: u64 = tasks.iter().map(|task| task.expected_bytes()).sum();
         let done = AtomicU64::new(0);
+        let outdated = Mutex::new(Vec::new());
         stream::iter(tasks.into_iter().map(Ok::<_, LauncherError>))
             .try_for_each_concurrent(PARALLEL_DOWNLOADS, |task| {
                 let done = &done;
                 let progress = &progress;
+                let outdated = &outdated;
                 async move {
                     match fetch(&self.client, task, done, total, progress).await {
+                        Ok(Fetched::Placed) => Ok(()),
+                        Ok(Fetched::Outdated) => {
+                            outdated.lock().unwrap().push(task.target.clone());
+                            Ok(())
+                        }
                         Err(error) if task.optional => {
                             log::warn!("Skipped {}: {}", task.url, error.message);
                             Ok(())
                         }
-                        result => result,
+                        Err(error) => Err(error),
                     }
                 }
             })
-            .await
+            .await?;
+        Ok(outdated.into_inner().unwrap())
     }
+}
+
+enum Fetched {
+    Placed,
+    Outdated,
+}
+
+fn corrupt(file_name: &str) -> LauncherError {
+    LauncherError::new(
+        Problem::CorruptDownload,
+        format!("받은 파일이 손상됐어요. ({file_name})"),
+    )
 }
 
 async fn fetch(
@@ -210,7 +256,7 @@ async fn fetch(
     done: &AtomicU64,
     total: u64,
     progress: &Progress,
-) -> Result<(), LauncherError> {
+) -> Result<Fetched, LauncherError> {
     let parent = task
         .target
         .parent()
@@ -218,12 +264,7 @@ async fn fetch(
     tokio::fs::create_dir_all(parent)
         .await
         .map_err(io_error(parent))?;
-    let file_name = task
-        .target
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or_default()
-        .to_string();
+    let file_name = task.file_name();
     let partial = task.target.with_file_name(format!("{file_name}.part"));
     let mut attempt = 1;
     loop {
@@ -244,18 +285,19 @@ async fn fetch(
                 move_into_place(&partial, &task.target)
                     .await
                     .map_err(held_error(&task.target))?;
-                return Ok(());
+                return Ok(Fetched::Placed);
             }
             Err(error) => {
                 done.fetch_sub(received, Ordering::Relaxed);
                 let _ = tokio::fs::remove_file(&partial).await;
+                if task.overwritable && matches!(error, TransferError::Corrupt(_)) {
+                    log::warn!("{} changed since it was checked: {error}", task.url);
+                    return Ok(Fetched::Outdated);
+                }
                 if attempt == ATTEMPTS {
                     log::warn!("Giving up on {}: {error}", task.url);
                     return Err(match error {
-                        TransferError::Corrupt(_) => LauncherError::new(
-                            Problem::CorruptDownload,
-                            format!("받은 파일이 손상됐어요. ({file_name})"),
-                        ),
+                        TransferError::Corrupt(_) => corrupt(&file_name),
                         TransferError::Io(error) => io_error(&partial)(error),
                         TransferError::Network(_) => LauncherError::network(),
                     });
@@ -300,6 +342,14 @@ async fn transfer(
             response.status()
         )));
     }
+    if let (Some(expected), Some(sent)) = (&task.etag, etag(&response))
+        && *expected != sent
+    {
+        return Err(TransferError::Corrupt(format!(
+            "{} sent {sent}, expected {expected}",
+            task.url
+        )));
+    }
     let mut hasher = task.hash.as_ref().map(Hash::digest);
     let mut file = tokio::fs::File::create(partial).await?;
     let mut body = response.bytes_stream();
@@ -329,6 +379,16 @@ async fn transfer(
         )));
     }
     Ok(())
+}
+
+// 엣지는 같은 파일에도 약한 ETag(W/)를 붙일 때가 있다
+pub(crate) fn etag(response: &reqwest::Response) -> Option<String> {
+    let value = response
+        .headers()
+        .get(reqwest::header::ETAG)?
+        .to_str()
+        .ok()?;
+    Some(value.strip_prefix("W/").unwrap_or(value).to_string())
 }
 
 // 받지 못해도 되는 파일은 필수 파일을 받고 남는 공간에 들어갈 때만 받는다
