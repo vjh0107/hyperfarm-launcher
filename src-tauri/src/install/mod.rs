@@ -213,36 +213,8 @@ impl GameInstaller {
             .server_resource_pack_url
             .as_deref()
             .map(|url| ServerPack::new(url, &self.layout.root));
-        let pending_pack = match &server_pack {
-            Some(server_pack) => server_pack.prepare(self.http.client()).await,
-            None => None,
-        };
-        if let Some(pending) = &pending_pack {
-            tasks.push(pending.task.clone());
-        }
-
-        let missing = self.downloader.missing(tasks).await;
-        if !missing.is_empty() {
-            let total_bytes = missing.iter().map(|task| task.size.unwrap_or(0)).sum();
-            let changed_mods = missing
-                .iter()
-                .filter(|task| task.target.parent() == Some(self.layout.mods().as_path()))
-                .count();
-            listener.downloading(DownloadPlan {
-                total_bytes,
-                update,
-                changed_mods,
-            });
-            self.downloader
-                .fetch_all(&missing, &self.layout.root, listener.progress())
-                .await?;
-        }
-        // 못 두어도 접속하면 서버가 보내 주므로 게임은 그대로 켠다
-        if let (Some(server_pack), Some(pending)) = (&server_pack, pending_pack)
-            && let Err(error) = server_pack.finish(pending).await
-        {
-            log::warn!("Could not keep the server resource pack: {}", error.message);
-        }
+        self.fetch_files(tasks, server_pack.as_ref(), update, listener)
+            .await?;
         self.finish_runtime(&runtime, &component).await?;
         prune_mods(&pack.mods, &self.layout.mods(), self.owns_folder).await?;
 
@@ -310,6 +282,55 @@ impl GameInstaller {
             game_directory: self.layout.root.clone(),
             server: pack.server.clone(),
         })
+    }
+
+    async fn fetch_files(
+        &self,
+        mut tasks: Vec<DownloadTask>,
+        server_pack: Option<&ServerPack>,
+        update: bool,
+        listener: &dyn InstallListener,
+    ) -> Result<(), LauncherError> {
+        let mut pending_pack = match server_pack {
+            Some(server_pack) => server_pack.prepare(self.http.client()).await,
+            None => None,
+        };
+        if let Some(pending) = &pending_pack {
+            tasks.push(pending.task.clone());
+        }
+
+        let missing = self.downloader.missing(tasks).await;
+        if !missing.is_empty() {
+            let total_bytes = missing.iter().map(|task| task.size.unwrap_or(0)).sum();
+            let changed_mods = missing
+                .iter()
+                .filter(|task| task.target.parent() == Some(self.layout.mods().as_path()))
+                .count();
+            listener.downloading(DownloadPlan {
+                total_bytes,
+                update,
+                changed_mods,
+            });
+            let progress = listener.progress();
+            let outdated = self
+                .downloader
+                .fetch_all(&missing, &self.layout.root, progress.clone())
+                .await?;
+            if let (Some(server_pack), Some(pending)) = (server_pack, &pending_pack)
+                && outdated.contains(&pending.task.target)
+            {
+                pending_pack = server_pack
+                    .refetch(self.http.client(), &self.downloader, progress)
+                    .await;
+            }
+        }
+        // 못 두어도 접속하면 서버가 보내 주므로 게임은 그대로 켠다
+        if let (Some(server_pack), Some(pending)) = (server_pack, pending_pack)
+            && let Err(error) = server_pack.finish(pending).await
+        {
+            log::warn!("Could not keep the server resource pack: {}", error.message);
+        }
+        Ok(())
     }
 
     async fn version(&self, id: &str) -> Result<VersionInfo, LauncherError> {

@@ -96,7 +96,8 @@ Iris 와 Sodium 은 Modrinth 의 정식판이다. 26.3 에서는 쉐이더를 �
 
 `serverResourcePackUrl` 은 운영 게임서버가 접속 때 보내는 리소스팩의 공개 주소다. launcher 는 실행할 때마다 그 주소의
 ETag(없으면 Last-Modified)와 크기를 보고 바뀌었으면 받아, 클라이언트가 서버 팩을 찾는 `downloads/<팩 UUID>/<SHA-1>` 에
-둔다. 게임서버 파드마다 같은 팩을 다시 올려 Last-Modified 만 바뀌는 것은 바뀐 것으로 보지 않는다. 옛 키
+둔다. 받은 것이 그 크기나 ETag 와 다르면 HEAD 부터 다시 해 새 쿼리로 두 번까지 더 받는다. 게임서버 파드마다 같은 팩을
+다시 올려 Last-Modified 만 바뀌는 것은 바뀐 것으로 보지 않는다. 옛 키
 `serverResourcePack` 은 0.1.5 까지의 launcher 가 읽고, 엣지에 옛 팩이 남아 있으면 그 launcher 는 실행을 멈추므로 다시
 쓰지 않는다. 팩 UUID 는
 CraftEngine 이 정하는 대로 SHA-1 16진 문자열의 `UUID.nameUUIDFromBytes` 다. 그러면 접속할 때 클라이언트가
