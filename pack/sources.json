@@ -1,11 +1,11 @@
 {
-  "minecraftVersion": "26.4",
+  "minecraftVersion": "26.4.1",
   "fabricLoaderVersion": "0.20.1",
   "server": "hyperf.kr",
   "serverResourcePackUrl": "https://pack-prod.hyperf.kr/resource_pack.zip",
   "crashReportDsn": "https://e283d3150aef4a3a849539faaf1c21ef@crash.hyperf.kr/1",
   "mods": [
-    {"slug": "fabric-api", "version": "0.169.4+26.4"},
+    {"slug": "fabric-api", "version": "0.170.1+26.4.1"},
     {"slug": "sodium"},
     {"slug": "iris"},
     {"slug": "lithium"},
