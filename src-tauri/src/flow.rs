@@ -546,6 +546,7 @@ impl LaunchFlow {
         )
         .await;
         mod_config::prepare_immediatelyfast(&layout.immediatelyfast_config()).await;
+        mod_config::discard_broken_iris_crash_count(&layout.iris_crash_count()).await;
         let memory_megabytes = self.settings.load().memory_megabytes;
         self.crash_reports.launching(LaunchContext {
             dsn: crash_report_dsn,

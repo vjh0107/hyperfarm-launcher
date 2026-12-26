@@ -71,3 +71,30 @@ async fn writes_the_config_into_a_missing_config_folder() {
     let text = std::fs::read_to_string(&file).unwrap();
     assert_eq!(parsed(&text), json!({"font_atlas_resizing": false}));
 }
+
+#[tokio::test]
+async fn removes_an_iris_crash_count_that_iris_cannot_read() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("iris_vkcrash");
+
+    for broken in [&b""[..], b"\0", b"1\n", b" 1", b"99999999999", b"\xff"] {
+        std::fs::write(&file, broken).unwrap();
+        discard_broken_iris_crash_count(&file).await;
+        assert!(!file.exists(), "kept {broken:?}");
+    }
+}
+
+#[tokio::test]
+async fn keeps_an_iris_crash_count_that_iris_can_read() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("iris_vkcrash");
+
+    discard_broken_iris_crash_count(&file).await;
+    assert!(!file.exists());
+
+    for count in ["1", "2", "13"] {
+        std::fs::write(&file, count).unwrap();
+        discard_broken_iris_crash_count(&file).await;
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), count);
+    }
+}
