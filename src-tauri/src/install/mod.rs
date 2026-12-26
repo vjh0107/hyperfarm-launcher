@@ -83,6 +83,10 @@ impl GameLayout {
     pub fn immediatelyfast_config(&self) -> PathBuf {
         self.root.join("config").join("immediatelyfast.json")
     }
+
+    pub fn iris_crash_count(&self) -> PathBuf {
+        self.root.join("iris_vkcrash")
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
