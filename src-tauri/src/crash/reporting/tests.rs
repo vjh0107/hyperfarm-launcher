@@ -199,6 +199,62 @@ fn groups_by_exit_code_when_there_is_no_report() {
 }
 
 #[test]
+fn names_the_jars_the_player_put_in_the_mods_folder() {
+    let game = tempfile::tempdir().unwrap();
+    let mods = game.path().join("mods");
+    std::fs::create_dir_all(&mods).unwrap();
+    std::fs::write(mods.join(".hyperfarm-installed.json"), r#"["sodium.jar"]"#).unwrap();
+    for jar in ["sodium.jar", "zoomify.jar", "steve_kr-skins.jar"] {
+        std::fs::write(mods.join(jar), "jar").unwrap();
+    }
+    let options = game.path().join("options.txt");
+
+    let bare = Crash::detect(
+        Some(1),
+        game.path(),
+        &game.path().join("game.log"),
+        SystemTime::now(),
+    );
+    let sent = event(
+        &bare,
+        &context(options.clone(), None),
+        &machine(),
+        SystemTime::now(),
+    );
+    assert_eq!(sent["tags"]["player_mods"], "2");
+    assert_eq!(
+        sent["message"]["formatted"],
+        "The game exited with code 0x00000001\nPlayer mods: <player>-skins.jar, zoomify.jar"
+    );
+    assert_eq!(sent["fingerprint"], json!(["exit code", "0x00000001"]));
+
+    let reported = crash(
+        game.path(),
+        "crash-reports/crash-2026-11-20_21.13.05-client.txt",
+        &minecraft_report(),
+        1,
+    );
+    let sent = event(
+        &reported,
+        &context(options, None),
+        &machine(),
+        SystemTime::now(),
+    );
+    let summary = sent["extra"]["summary"].as_array().unwrap();
+    assert_eq!(
+        summary.last().unwrap(),
+        "Player mods: <player>-skins.jar, zoomify.jar"
+    );
+    assert_eq!(
+        sent["fingerprint"],
+        json!([
+            "java.io.IOException",
+            "knot//net.minecraft.client.Foo.bar(Foo.java:12)"
+        ])
+    );
+}
+
+#[test]
 fn keeps_an_event_from_a_huge_report_under_the_bugsink_limit() {
     let game = tempfile::tempdir().unwrap();
     let huge = format!(

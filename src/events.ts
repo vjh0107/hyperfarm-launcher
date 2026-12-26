@@ -20,6 +20,7 @@ export interface Crash {
   hex: string | null;
   report: string | null;
   driver: GpuDriver | null;
+  playerMods: string[];
 }
 
 export interface CrashReportFiled {

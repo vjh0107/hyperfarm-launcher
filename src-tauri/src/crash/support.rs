@@ -16,6 +16,8 @@ const RETRY_DELAY: Duration = Duration::from_secs(2);
 const VERSION_LIMIT: usize = 32;
 const OS_LIMIT: usize = 64;
 const SUMMARY_LIMIT: usize = 1000;
+// 요약은 끝에서 잘린다. 긴 예외 메시지 한 줄이 그 뒤의 모드·프레임 줄을 밀어내지 않게 줄마다 먼저 자른다
+const SUMMARY_LINE_LIMIT: usize = 300;
 const NOTE_LIMIT: usize = 500;
 
 pub struct SupportEndpoints {
@@ -60,10 +62,18 @@ impl CrashReport {
         match &crash.report {
             Some(report) => {
                 lines.push(format!("보고서: {}", report.file_name()));
+                lines.extend(crash.player_mods_line());
                 lines.extend(report.summary());
             }
-            None => lines.push("보고서 없음".into()),
+            None => {
+                lines.push("보고서 없음".into());
+                lines.extend(crash.player_mods_line());
+            }
         }
+        let lines: Vec<String> = lines
+            .iter()
+            .map(|line| limit(line, SUMMARY_LINE_LIMIT))
+            .collect();
         let summary = redact_home(&lines.join("\n"), dirs::home_dir().as_deref());
         Self {
             event_id: crash.event_id.clone(),

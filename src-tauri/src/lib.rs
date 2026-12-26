@@ -241,6 +241,11 @@ async fn report_crash(note: Option<String>, flow: State<'_, Flow>) -> Result<Fil
 }
 
 #[tauri::command]
+async fn disable_player_mods(flow: State<'_, Flow>) -> Result<usize, String> {
+    flow.disable_player_mods().await
+}
+
+#[tauri::command]
 fn open_crash_report(app: AppHandle, flow: State<'_, Flow>) {
     let Some(crash) = flow.crash() else {
         return;
@@ -601,6 +606,7 @@ pub fn run() {
             crash,
             crash_details,
             report_crash,
+            disable_player_mods,
             open_crash_report,
             open_driver_page,
             open_log_folder,

@@ -149,6 +149,7 @@ async function showCrash(crash: Crash): Promise<void> {
   const details = await invoke<string | null>("crash_details");
   const screen = crashScreen(chrome, crash, {
     openLogs: () => void invoke("open_log_folder"),
+    disablePlayerMods: () => invoke("disable_player_mods").then(() => undefined),
     openReport: () => void invoke("open_crash_report"),
     openDriverPage: () => void invoke("open_driver_page"),
     copy: () => (details === null ? Promise.reject(new Error("no crash to copy")) : navigator.clipboard.writeText(details)),
