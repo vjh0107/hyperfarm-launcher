@@ -11,11 +11,12 @@ permissions:
 
 # 플레이어가 받는 것(pack.hyperf.kr/launcher/ 의 고정 이름)을 실제로 깔고 켜 본다. 빌드가 초록이어도 게시가
 # 다른 판을 가리키거나, 설치 파일이 링크를 등록하지 않거나, 켜자마자 죽으면 여기서 드러난다
+# workflow_run.name 은 run-name 이 있으면 그 글이라 Promote pack 을 이름으로 가를 수 없다
 jobs:
   windows:
     if: >-
       github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' &&
-      (github.event.workflow_run.name != 'Promote pack' || endsWith(github.event.workflow_run.display_title, ' to prod')))
+      (!startsWith(github.event.workflow_run.path, '.github/workflows/promote-pack.yml') || endsWith(github.event.workflow_run.display_title, ' to prod')))
     runs-on: windows-latest
     env:
       BASE: https://pack.hyperf.kr/launcher
@@ -58,7 +59,7 @@ jobs:
   macos:
     if: >-
       github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' &&
-      (github.event.workflow_run.name != 'Promote pack' || endsWith(github.event.workflow_run.display_title, ' to prod')))
+      (!startsWith(github.event.workflow_run.path, '.github/workflows/promote-pack.yml') || endsWith(github.event.workflow_run.display_title, ' to prod')))
     runs-on: macos-latest
     env:
       BASE: https://pack.hyperf.kr/launcher
