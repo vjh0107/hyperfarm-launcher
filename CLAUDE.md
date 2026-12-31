@@ -69,7 +69,7 @@ ref 에서 열거나, `pull_request_target` 처럼 PR 의 코드를 secrets 와 
 - `promote-pack.yml` 의 파일 이름과 `inputs`, `pack.yml` 이 남기는 `packs/<커밋>.json` 과 gitops 의
   `platform/promotion/stages.yaml`(`client-*`). 어긋나면 승격이 실패하고 팩은 옛 판에 머문다.
 - `run-name` 의 끝(`to prod`)과 `smoke.yml` 의 조건.
-- `pack/targets.json` 의 `serverResourcePackUrl` 과 dev·staging 게임서버 차트의 `storage.resourcepackUploadPath`.
+- `pack/targets.json` 의 `serverResourcePackUrl` 과 dev·staging 게임서버 차트의 `storage.resourcepackCdn`·`resourcepackUploadPath`.
 - 새로 붙는 네트워크 상대와 README 의 `## Privacy`. 이 목록 밖으로 무엇을 보내면 그 문단이 거짓이 된다.
 - CI job 이름과 main ruleset 의 required status checks(`lint`, `pack`, `test (<os>)`). 이름을 바꾸면 필수 검사가
   영영 채워지지 않아 모든 PR 이 머지되지 않는다.
