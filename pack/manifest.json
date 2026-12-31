@@ -54,10 +54,10 @@
     },
     {
       "id": "hyperfarm",
-      "fileName": "hyperfarm-0.1.30.jar",
-      "url": "https://pack.hyperf.kr/mods/hyperfarm-0.1.30.jar",
-      "sha512": "56b728c8067b6c2c93a9b69c27011bf606cf78b6d2e6d814d1fcae8e218cbbb22ca2fd67aa14084860ec3251e69c2e7964442f3d185c44bb8a38737a93f1b108",
-      "size": 40923278
+      "fileName": "hyperfarm-0.1.31.jar",
+      "url": "https://pack.hyperf.kr/mods/hyperfarm-0.1.31.jar",
+      "sha512": "ba61cc0fbff20acffa6b4f6a19158f25a74182775935bcfa2bb6af588ce45df06ad0ac9166693e595e4f89dd0bdcfee5c065cafea9bad7b4168d8ee7ea25b77d",
+      "size": 41099911
     }
   ],
   "shaderpacks": [
