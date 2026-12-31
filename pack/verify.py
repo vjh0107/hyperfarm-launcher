@@ -1,7 +1,7 @@
 """pack/manifest.json 의 모드와 쉐이더팩을 실제로 받아 크기와 sha512 가 맞는지 본다.
 
 check.py 는 모양만 보므로 손으로 고친 해시나 같은 이름으로 덮어쓴 jar 를 지나친다. 그런 manifest 가 게시되면
-모든 플레이어의 다음 실행이 CORRUPT_DOWNLOAD 로 멈춘다. pack.yml 이 게시하기 전에 돌린다.
+모든 플레이어의 다음 실행이 CORRUPT_DOWNLOAD 로 멈춘다. pack.yml 이 승격할 팩으로 남기기 전에 돌린다.
 
 pack.hyperf.kr 의 파일은 launcher 처럼 `?v=<sha512 앞 16자>` 를 붙여 받는다. 쿼리 없는 주소는 엣지에 남은 옛
 판이 올 수 있어, 원본이 맞는데도 틀렸다고 하거나 원본이 틀렸는데도 맞다고 한다.

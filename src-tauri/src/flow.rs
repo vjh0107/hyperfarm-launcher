@@ -493,7 +493,10 @@ impl LaunchFlow {
             });
         }
 
-        let pack = pack::load(&self.http, &self.config.pack_manifest).await?;
+        let mut pack = pack::load(&self.http, &self.config.pack_manifest).await?;
+        if let Some(server) = &self.config.server {
+            pack.server.clone_from(server);
+        }
         (self.emit)(LaunchEvent::Preparing {
             minecraft_version: pack.minecraft_version.clone(),
             mods: pack.mods.len(),

@@ -1,0 +1,42 @@
+name: Promote pack
+# smoke.yml 이 이 이름의 끝을 보고 prod 만 고른다
+run-name: Promote pack ${{ inputs.commit }} to ${{ inputs.target }}
+
+# Kargo 의 client-dev·client-staging·client-prod 가 부른다(gitops 의 platform/promotion/stages.yaml). 파일 이름과
+# inputs 가 그쪽과 짝이다. 손으로 돌리면 Kargo 가 모르는 채 팩이 바뀌므로 Kargo 를 쓸 수 없을 때만 돌린다
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 팩을 올릴 환경
+        type: choice
+        options: [dev, staging, prod]
+        required: true
+      commit:
+        description: pack/manifest.json 을 바꾼 main 커밋 SHA(40자)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promote-pack-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    environment: release
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_KEY }}
+      AWS_DEFAULT_REGION: auto
+      R2: s3://${{ secrets.R2_BUCKET }}/launcher
+      ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+      TARGET: ${{ inputs.target }}
+      COMMIT: ${{ inputs.commit }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Promote
+        run: scripts/promote.sh pack "$TARGET" "$COMMIT"

@@ -9,13 +9,10 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: release
-  cancel-in-progress: false
-
 jobs:
-  # manifest 를 packs/<커밋>.json 으로 남긴 뒤 manifest.json 으로 올린다. 되돌리기는 rollback.yml 이 옛 커밋을 다시 올린다
-  publish:
+  # manifest 를 packs/<커밋>.json 으로 남기기만 한다. 플레이어가 보는 manifest.json 은 Kargo 의 승격이 부르는
+  # promote-pack.yml 이 바꾼다. concurrency 를 걸면 잇따른 머지의 대기 run 이 취소돼 그 커밋의 팩이 남지 않는다
+  archive:
     runs-on: ubuntu-24.04
     environment: release
     env:
@@ -26,11 +23,16 @@ jobs:
       ENDPOINT: ${{ secrets.R2_ENDPOINT }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
       - run: python3 pack/check.py
       - name: Download every file in the pack
         run: python3 pack/verify.py
+      # Kargo 의 Freight 는 manifest 를 마지막으로 바꾼 커밋을 든다. GITHUB_SHA 로 남기면 한 push 에 커밋이 여럿이거나
+      # 손으로 돌렸을 때 이름이 어긋나 승격이 팩을 찾지 못한다
       - name: Keep this pack
-        run: >
-          aws s3 cp pack/manifest.json "$R2/packs/$GITHUB_SHA.json" --endpoint-url "$ENDPOINT" --only-show-errors
-          --cache-control "public, max-age=31536000, immutable" --content-type application/json
-      - run: scripts/promote.sh pack "$GITHUB_SHA"
+        run: |
+          commit=$(git log -1 --format=%H -- pack/manifest.json)
+          aws s3 cp pack/manifest.json "$R2/packs/$commit.json" --endpoint-url "$ENDPOINT" --only-show-errors \
+            --cache-control "public, max-age=31536000, immutable" --content-type application/json
+          echo "kept $commit" >> "$GITHUB_STEP_SUMMARY"

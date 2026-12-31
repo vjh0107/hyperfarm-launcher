@@ -1,0 +1,10 @@
+{
+  "dev": {
+    "server": "set-hyperfarm-server.invalid",
+    "serverResourcePackUrl": "https://pack.hyperf.kr/dev/resource_pack.zip"
+  },
+  "staging": {
+    "server": "set-hyperfarm-server.invalid",
+    "serverResourcePackUrl": "https://pack.hyperf.kr/staging/resource_pack.zip"
+  }
+}
