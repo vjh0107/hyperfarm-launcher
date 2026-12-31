@@ -12,20 +12,18 @@ const LARGER_HEAP_FROM: u64 = 15 * 1024 * 1024 * 1024;
 pub struct LauncherConfig {
     pub web_base: String,
     pub pack_manifest: String,
+    pub server: Option<String>,
     pub home: PathBuf,
 }
 
 impl LauncherConfig {
     pub fn load() -> Self {
-        let variable = |name: &str, default: &str| {
-            std::env::var(name)
-                .ok()
-                .filter(|value| !value.is_empty())
-                .unwrap_or_else(|| default.into())
-        };
+        let given = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
+        let variable = |name: &str, default: &str| given(name).unwrap_or_else(|| default.into());
         Self {
             web_base: variable("HYPERFARM_WEB", WEB_BASE),
             pack_manifest: variable("HYPERFARM_PACK", PACK_MANIFEST),
+            server: given("HYPERFARM_SERVER"),
             home: std::env::var_os("HYPERFARM_HOME")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| {

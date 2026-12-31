@@ -24,7 +24,8 @@ PR 의 것이 아니라 대상 브랜치의 이 파일이다.
 다른 파일에 켜면 크기만 같은 깨진 파일이 그대로 남는다.
 
 **`pack/manifest.json` 이 바뀐 자리.** manifest 는 `pack/resolve.py` 가 `sources.json` 에서 풀어 쓰는 것이고,
-main 에 올라가면 `pack.yml` 이 곧바로 게시해 모든 플레이어의 다음 실행이 그 구성으로 맞춰진다. `pack/check.py` 는
+main 에 올라가면 Kargo 가 dev 에 자동으로 승격하고, `client-prod` 에 승격하면 모든 플레이어의 다음 실행이 그 구성으로
+맞춰진다. `pack/check.py` 는
 모양과 항목 수만 보고 해시가 실제 파일과 맞는지는 보지 않는다. 손으로 고친 해시·주소, `sources.json` 과 어긋난
 항목, 하이퍼팜이 올린 jar 를 같은 이름으로 덮어쓴 것은 CI 를 지나 플레이어 PC 에서 `CORRUPT_DOWNLOAD` 로 터지거나
 옛 파일을 그대로 쓴다. manifest 에 없는 `mods/*.jar` 는 `prune_mods` 가 지우므로, 그 폴더나 지우는 조건을 바꾸는
@@ -65,6 +66,10 @@ ref 에서 열거나, `pull_request_target` 처럼 PR 의 코드를 secrets 와 
 - `serverResourcePack` 과 hyperfarm 게임서버 차트의 `storage.resourcepackCdn`·`resourcepackUploadPath`.
 - `release.yml`·`publish-launcher.sh`·`promote.sh` 의 고정 이름(`HyperFarm.dmg`, `HyperFarm-setup.exe`,
   `latest.json`)과 `tauri.conf.json` 의 updater endpoint, hyperfarm-web 의 `src/lib/launcher.ts`.
+- `promote-pack.yml` 의 파일 이름과 `inputs`, `pack.yml` 이 남기는 `packs/<커밋>.json` 과 gitops 의
+  `platform/promotion/stages.yaml`(`client-*`). 어긋나면 승격이 실패하고 팩은 옛 판에 머문다.
+- `run-name` 의 끝(`to prod`)과 `smoke.yml` 의 조건.
+- `pack/targets.json` 의 `serverResourcePackUrl` 과 dev·staging 게임서버 차트의 `storage.resourcepackUploadPath`.
 - 새로 붙는 네트워크 상대와 README 의 `## Privacy`. 이 목록 밖으로 무엇을 보내면 그 문단이 거짓이 된다.
 - CI job 이름과 main ruleset 의 required status checks(`lint`, `pack`, `test (<os>)`). 이름을 바꾸면 필수 검사가
   영영 채워지지 않아 모든 PR 이 머지되지 않는다.

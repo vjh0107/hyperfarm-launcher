@@ -1,7 +1,7 @@
 """pack/manifest.json 이 launcher 가 읽을 수 있는 모양인지, sources.json 과 같은 판을 가리키는지 본다.
 
 launcher 는 manifest 가 깨져 있어도 모든 플레이어에게서 "모드 구성 정보를 읽지 못했어요" 로만 멈춘다.
-main 에 올라가면 곧바로 게시되므로 그 전에 여기서 막는다.
+main 에 올라가면 Kargo 가 dev 부터 승격하므로 그 전에 여기서 막는다.
 """
 
 import json

@@ -1,15 +1,11 @@
 name: Rollback
 
+# 런처만 되돌린다. 모드 구성은 Kargo 에서 옛 Freight 를 client-prod 에 다시 승격한다
 on:
   workflow_dispatch:
     inputs:
-      kind:
-        description: 되돌릴 것
-        type: choice
-        options: [launcher, pack]
-        required: true
       version:
-        description: launcher 는 판(예 0.1.1), pack 은 manifest 를 게시한 커밋 SHA
+        description: 되돌아갈 런처 판(예 0.1.1)
         type: string
         required: true
 
@@ -34,6 +30,5 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Promote
         env:
-          KIND: ${{ inputs.kind }}
           VERSION: ${{ inputs.version }}
-        run: scripts/promote.sh "$KIND" "$VERSION"
+        run: scripts/promote.sh launcher "$VERSION"

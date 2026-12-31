@@ -54,8 +54,25 @@ scripts/set-version.sh 0.2.0
 ## 모드 구성
 
 `pack/manifest.json` 이 main 에 들어오면 `pack.yml` 이 `pack/verify.py` 로 모든 모드와 쉐이더팩을 실제로 받아 크기와
-sha512 를 대조하고, 하나라도 어긋나면 게시하지 않습니다. 구성을 바꾸는 법은 [README](README.md) 의 `## 모드 구성` 에
-있습니다.
+sha512 를 대조하고, 맞으면 `packs/<커밋 SHA>.json` 으로 남깁니다. 머지만으로는 플레이어에게 나가지 않습니다. Kargo 의
+`client` Warehouse 가 그 커밋을 Freight 로 만들고, 승격이 `promote-pack.yml` 을 불러 환경의 manifest 를 바꿉니다.
+
+| Kargo stage | 승격 | 바뀌는 manifest |
+|---|---|---|
+| `client-dev` | 자동 | `https://pack.hyperf.kr/launcher/dev/manifest.json` |
+| `client-staging` | 사람 | `https://pack.hyperf.kr/launcher/staging/manifest.json` |
+| `client-prod` | 사람 | `https://pack.hyperf.kr/launcher/manifest.json` (플레이어의 다음 실행) |
+
+모드와 쉐이더팩은 세 환경이 같고, dev·staging 에서는 `pack/targets.json` 이 접속 서버와 서버 리소스팩 주소만 바꿉니다.
+dev 의 팩은 평소 쓰는 게임 폴더의 모드를 갈아 끼우지 않도록 폴더를 따로 두고 켭니다. dev 게임서버의 주소는 사내
+주소라 이 저장소와 manifest 에 적지 않습니다.
+
+```bash
+HYPERFARM_PACK=https://pack.hyperf.kr/launcher/dev/manifest.json HYPERFARM_SERVER=<dev 프록시 주소> \
+    HYPERFARM_HOME=/tmp/hyperfarm-dev pnpm tauri dev
+```
+
+구성을 바꾸는 법은 [README](README.md) 의 `## 모드 구성` 에 있습니다.
 
 `pack.hyperf.kr` 에 올리는 jar 는 판이 든 새 이름으로만 올리고, 같은 이름을 덮어쓰지 않으며, 한 번 올린 내용이
 바뀌지 않는다는 뜻으로 `Cache-Control: public, max-age=31536000, immutable` 을 붙입니다.
@@ -73,12 +90,13 @@ aws s3 cp hyperfarm-0.1.1.jar s3://<버킷>/mods/hyperfarm-0.1.1.jar --endpoint-
 
 ## 되돌리기
 
-Actions 의 **Rollback** 을 손으로 돌립니다.
+| 되돌릴 것 | 하는 일 | 일어나는 일 |
+|---|---|---|
+| 런처 | Actions 의 **Rollback** 을 되돌아갈 판(`0.1.1`)으로 돌립니다 | 고정 이름이 그 판을 가리키고, 설치된 런처는 다음에 켜질 때 그 판으로 내려갑니다 |
+| 모드 구성 | Kargo 에서 옛 Freight 를 `client-prod` 에 다시 승격합니다 | `manifest.json` 이 그 판을 가리키고, 다음 실행에서 모드가 그 구성으로 맞춰집니다 |
 
-| 되돌릴 것 | `kind` | `version` | 일어나는 일 |
-|---|---|---|---|
-| 런처 | `launcher` | 되돌아갈 판(`0.1.1`) | 고정 이름이 그 판을 가리키고, 설치된 런처는 다음에 켜질 때 그 판으로 내려갑니다 |
-| 모드 구성 | `pack` | 그 manifest 를 게시한 main 커밋 SHA | `manifest.json` 이 그 판을 가리키고, 다음 실행에서 모드가 그 구성으로 맞춰집니다 |
+Kargo 를 쓸 수 없으면 Actions 의 **Promote pack** 을 `prod` 와 그 manifest 의 main 커밋 SHA 로 손으로 돌립니다. Kargo 는
+이것을 모르므로, 돌아온 뒤 같은 Freight 를 `client-prod` 에 승격해 맞춥니다.
 
 0.1.21 이하는 Developer ID 이전의 자체 서명 판이라, 0.1.22 이후에 그 판으로 되돌리면 macOS 플레이어가 마이크 권한을
 다시 허용하고 Gatekeeper 경고도 돌아옵니다. 0.1.22~0.1.24 는 dmg 가 notarize 되지 않은 판이라 그 판으로 되돌리면 웹에서

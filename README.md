@@ -69,6 +69,7 @@ pnpm tauri dev
 | 변수 | 기본값 |
 |---|---|
 | `HYPERFARM_PACK` | `https://pack.hyperf.kr/launcher/manifest.json` (`file://` 도 받는다) |
+| `HYPERFARM_SERVER` | manifest 의 `server`. dev·staging 의 팩에는 접속할 수 없는 자리표시만 있어 함께 정한다 |
 | `HYPERFARM_WEB` | `https://hyperf.kr` |
 | `HYPERFARM_HOME` | 위의 게임 폴더 |
 
@@ -77,7 +78,9 @@ pnpm tauri dev
 `pack/sources.json` 에 Modrinth 프로젝트를 적고 다음을 돌려 `pack/manifest.json` 을 다시 쓴다. 판을 적지 않은
 모드는 그 마인크래프트 판의 최신판으로 풀리되, 목록 안의 다른 모드가 판까지 지정해 요구하면 그 판을 따른다.
 Iris 가 Sodium 최신 beta 를 거부해 게임이 뜨지 않았던 것이 그 이유다. 바꾼 뒤에는 아래의 실제 설치 테스트로
-게임이 뜨는지 본다. main 에 올라가면 `pack.yml` 이 R2 에 게시한다.
+게임이 뜨는지 본다. main 에 올라가면
+`pack.yml` 이 R2 의 `packs/<커밋>.json` 에 남기고, 플레이어에게는 Kargo 의 `client-prod` 승격으로 나간다
+([CONTRIBUTING](CONTRIBUTING.md) 의 `## 모드 구성`).
 
 ```bash
 python3 pack/resolve.py
