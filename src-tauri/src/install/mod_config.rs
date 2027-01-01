@@ -2,7 +2,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
-use super::download::move_into_place;
+use super::download::{move_into_place, remove_when_free};
 
 // ImmediatelyFast 는 글꼴 텍스처를 글꼴마다 256 에서 font_atlas_size(기본 1024)로 키운다. 서버 팩의 글꼴이 1,700개를 넘어
 // 그만큼이 GPU 메모리를 잡고, 26.4 의 기본 백엔드(Vulkan)에서는 내장 그래픽이 VK_ERROR_OUT_OF_DEVICE_MEMORY 로 글꼴 단계에서
@@ -47,6 +47,32 @@ pub fn edit_immediatelyfast(existing: Option<&str>) -> Option<String> {
     serde_json::to_string_pretty(&Value::Object(config))
         .ok()
         .map(|text| text + "\n")
+}
+
+// Iris 는 Vulkan 이 크래시한 횟수를 이 파일에 적고, 게임이 켜지는 첫 단계에서 숫자로 읽는다. PC 가 갑자기 꺼져 내용이 깨지면
+// 그 읽기가 예외로 끝나 게임이 종료 코드 -7 로 꺼지고, 파일을 지울 때까지 켤 때마다 되풀이된다. 숫자면 두어야 Iris 가
+// OpenGL 로 바꿀지 묻는다
+pub async fn discard_broken_iris_crash_count(file: &Path) {
+    let count = match tokio::fs::read(file).await {
+        Ok(count) => count,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+        Err(error) => {
+            log::warn!("Could not read {}: {error}", file.display());
+            return;
+        }
+    };
+    if is_iris_crash_count(&count) {
+        return;
+    }
+    match remove_when_free(file).await {
+        Ok(()) => log::info!("Removed {}; it did not hold a number", file.display()),
+        Err(error) => log::warn!("Could not remove {}: {error}", file.display()),
+    }
+}
+
+// Iris 는 Integer.parseInt 로 읽어 앞뒤 공백과 줄바꿈도 받지 않는다. 다듬고 재면 그런 파일을 남겨 게임이 다시 꺼진다
+fn is_iris_crash_count(contents: &[u8]) -> bool {
+    std::str::from_utf8(contents).is_ok_and(|text| text.parse::<i32>().is_ok())
 }
 
 async fn write(file: &Path, text: &str) -> std::io::Result<()> {
